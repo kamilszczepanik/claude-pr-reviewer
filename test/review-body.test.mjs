@@ -210,23 +210,36 @@ describe('chunked review body', () => {
       review: { summary: '@kamil <img src=x> '.repeat(400), comments: [] },
       secrets: [],
     });
+    const span = (length) => `\`<details>${'y'.repeat(length)}\``;
     const parts = Array.from({ length: 60 }, (_, offset) => ({
       index: offset + 1,
       directories: [0, 100, 200, 300].map((shift) => path(offset + shift)),
       fileCount: 9,
-      ...(offset < 50 ? { summary, costUsd: 0.5 } : { reason: MESSAGES.en.deadlineReason, costUsd: null }),
+      ...(offset < 50
+        ? { summary: offset % 2 === 0 ? span(2_900) : summary, costUsd: 0.5 }
+        : { reason: MESSAGES.en.deadlineReason, costUsd: null }),
     }));
-    const body = buildChunkedReviewBody({
+    const input = {
       parts,
       tooLarge: Array.from({ length: 200 }, (_, offset) => ({ path: path(offset), bytes: 200_000 })),
       droppedOverCap: 0,
+      fallbackComments: Array.from({ length: 20 }, (_, line) => ({
+        path: 'a.ts',
+        line: line + 1,
+        severity: 'high',
+        body: span(3_000),
+      })),
       routes: ['api'],
       model: 'm',
       turns: 600,
       tokens: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 },
       totalCostUsd: 25,
       costComplete: false,
-    });
+    };
+    const body = buildChunkedReviewBody(input);
+    for (const text of [body, buildChunkedShortBody(input)]) {
+      assert.equal(text.match(/<details/g)?.length ?? 0, text.match(/`<details>y+`/g)?.length ?? 0);
+    }
     assert.ok(body.length < GITHUB_BODY_LIMIT);
     assert.ok(body.includes('("src/\\`\\`\\`p0\\`&lt;img src=x>\\[a\\](b)@​kamil0"'));
     assert.ok(!body.includes('<img'));

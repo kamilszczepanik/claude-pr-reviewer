@@ -1,6 +1,6 @@
 import { MESSAGES } from './messages.mjs';
 import { statusLine } from './review-body.mjs';
-import { capLength, quotedLiteral, sanitizeMarkdown } from './sanitize.mjs';
+import { capOutsideCode, quotedLiteral, sanitizeMarkdown } from './sanitize.mjs';
 
 const MAX_BODY_CHARS = 60_000;
 const MAX_PART_LINES_CHARS = 30_000;
@@ -55,7 +55,7 @@ const notReviewedBlock = ({ parts, language }) => {
 
 const tooLargeNote = ({ tooLarge, language }) =>
   tooLarge.length > 0
-    ? capLength({
+    ? capOutsideCode({
         text: `${MESSAGES[language].tooLargeNote(tooLarge.length)}: ${tooLarge.map(({ path }) => quotedLiteral(path)).join(', ')}.`,
         maxChars: MAX_TOO_LARGE_NOTE_CHARS,
         language,
@@ -98,7 +98,7 @@ export const buildChunkedReviewBody = ({
   const messages = MESSAGES[language];
   const content = [
     heading({ parts, totalCostUsd, costComplete, messages }),
-    capLength({ text: partLines({ parts, language }).join('\n\n'), maxChars: MAX_PART_LINES_CHARS, language }),
+    capOutsideCode({ text: partLines({ parts, language }).join('\n\n'), maxChars: MAX_PART_LINES_CHARS, language }),
     notReviewedBlock({ parts, language }),
     tooLargeNote({ tooLarge, language }),
     droppedOverCap > 0 ? messages.droppedOverCap(droppedOverCap) : '',
@@ -107,7 +107,7 @@ export const buildChunkedReviewBody = ({
   ]
     .filter(Boolean)
     .join('\n\n');
-  return `${capLength({ text: content, maxChars: MAX_BODY_CHARS, language })}\n\n${footer({ routes, model, turns, tokens, language })}`;
+  return `${capOutsideCode({ text: content, maxChars: MAX_BODY_CHARS, language })}\n\n${footer({ routes, model, turns, tokens, language })}`;
 };
 
 export const buildChunkedShortBody = ({
@@ -120,7 +120,7 @@ export const buildChunkedShortBody = ({
   costComplete,
   language = 'en',
 }) => {
-  const summaries = capLength({
+  const summaries = capOutsideCode({
     text: partLines({ parts, language }).join('\n\n'),
     maxChars: MAX_SHORT_SUMMARY_CHARS,
     language,

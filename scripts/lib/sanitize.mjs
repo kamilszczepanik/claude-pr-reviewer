@@ -57,7 +57,21 @@ export const capLength = ({ text, maxChars, language = 'en' }) => {
   return text.length <= maxChars ? text : `${text.slice(0, maxChars - truncationMark.length)}${truncationMark}`;
 };
 
-export const cleanModelText = ({ text, secrets, maxChars, language = 'en' }) =>
+export const capOutsideCode = ({ text, maxChars, language = 'en' }) => {
+  if (text.length <= maxChars) return text;
+  const { truncationMark } = MESSAGES[language];
+  let end = maxChars - truncationMark.length;
+  for (const { 0: code, index } of text.matchAll(CODE_SEGMENT)) {
+    if (index >= end) break;
+    if (index + code.length > end) {
+      end = index;
+      break;
+    }
+  }
+  return `${text.slice(0, end)}${truncationMark}`;
+};
+
+export const cleanModelText =({ text, secrets, maxChars, language = 'en' }) =>
   capLength({
     text: sanitizeMarkdown({ text: redactSecrets({ text, secrets, language }), language }),
     maxChars,

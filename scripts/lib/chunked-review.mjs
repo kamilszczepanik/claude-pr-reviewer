@@ -7,6 +7,7 @@ import { buildPrompt, systemPromptFor } from './prompt.mjs';
 import { publishReview } from './publish.mjs';
 import { cleanReview, toInlineComment } from './review-body.mjs';
 import { runRoutedReview } from './routes.mjs';
+import { sanitizeMarkdown } from './sanitize.mjs';
 
 const CHUNKED_DEADLINE_MS = 40 * 60_000;
 
@@ -223,7 +224,9 @@ export const reviewInParts = async ({
     fullDiff,
     maxComments: config.maxComments,
   });
-  const { comments } = cleanReview({ review: { summary: '', comments: merged.comments }, secrets, language });
+  const comments = cleanReview({ review: { summary: '', comments: merged.comments }, secrets, language }).comments.map(
+    (comment) => ({ ...comment, body: sanitizeMarkdown({ text: comment.body, language }) }),
+  );
   const outcomes = reviewed.map(({ outcome }) => outcome);
   const usage = sumUsage(outcomes);
   const bodyInput = {
