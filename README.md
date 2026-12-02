@@ -156,8 +156,8 @@ each run.
   judge it. The review is in English, or in Polish when that rubric is mostly Polish.
 - The Agent SDK runs with `Read`, `Grep` and `Glob` only, no settings from disk, a turn, time and budget limit, and a
   hook that rejects any path outside the repository. The result is JSON validated against a schema.
-- Before publishing, secrets and anything shaped like a key or token are redacted, `@mentions` are disarmed, images
-  and HTML are removed, and comments outside the diff are dropped.
+- Before publishing, secrets and anything shaped like a key or token are redacted, plain `@user` mentions are
+  disarmed, inline images are removed, `<` is escaped, and comments outside the diff are dropped.
 - Expected failures (exhausted credit, rate limits, rejected key, outage, timeout, budget) post a "review skipped"
   comment and exit 0, so they never leave a red check.
 
@@ -202,10 +202,11 @@ With `review-mode: chunked` the whole diff is reviewed instead:
 - `max-budget-usd` covers the whole review. At the cap the review publishes what it reviewed and lists the rest as
   not reviewed: budget. A part whose cost is unknown uses up the remaining budget and stops the run in the same way.
 - A part that fails locally (invalid model output, time limit) is listed as not reviewed with its reason, and the
-  check fails after the partial review is published.
-- Everything the review publishes goes through one sanitizer, in `single` mode too: images are replaced by a
-  placeholder, links and reference definitions are neutralized, `<` is escaped and `@mentions` are neutralized
-  everywhere, code spans and code blocks included.
+  check fails after the partial review is published. When no part was reviewed, the "review skipped" comment names
+  the reason and the check still fails.
+- Everything the review publishes goes through one sanitizer, in `single` mode too. It guarantees three things
+  everywhere, code spans and code blocks included: inline images are replaced by a placeholder, `<` is escaped and
+  plain `@user` mentions are neutralized. Other Markdown, such as links, is not guaranteed to be neutralized.
 - A diff that fits in one part is reviewed exactly as in `single` mode.
 
 Turn `chunked` on by hand only, for example as a `workflow_dispatch` input of your caller workflow:
