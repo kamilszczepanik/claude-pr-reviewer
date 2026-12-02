@@ -1,16 +1,13 @@
+import { knownCost, usd } from './cost.mjs';
 import { MESSAGES } from './messages.mjs';
-import { statusLine } from './review-body.mjs';
+import { MAX_BODY_CHARS, MAX_SHORT_SUMMARY_CHARS, statusLine } from './review-body.mjs';
 import { capOutsideCode, quotedLiteral, sanitizeMarkdown } from './sanitize.mjs';
 
-const MAX_BODY_CHARS = 60_000;
 const MAX_PART_LINES_CHARS = 30_000;
 const MAX_TOO_LARGE_NOTE_CHARS = 5_000;
-const MAX_SHORT_SUMMARY_CHARS = 1_000;
 const MAX_LISTED_DIRECTORIES = 3;
 
-const usd = (amount) => `${amount.toFixed(2)} USD`;
-
-const hasCost = (costUsd) => typeof costUsd === 'number' && costUsd > 0;
+const hasCost = (costUsd) => knownCost(costUsd) !== null;
 
 const directoriesText = (directories) => {
   const listed = directories
@@ -56,11 +53,22 @@ const notReviewedBlock = ({ parts, language }) => {
 const tooLargeNote = ({ tooLarge, language }) =>
   tooLarge.length > 0
     ? capOutsideCode({
-        text: `${MESSAGES[language].tooLargeNote(tooLarge.length)}: ${tooLarge.map(({ path }) => quotedLiteral(path)).join(', ')}.`,
+        text: `${MESSAGES[language].tooLargeNote(tooLarge.length)} (${tooLarge.map(({ path }) => quotedLiteral(path)).join(', ')}).`,
         maxChars: MAX_TOO_LARGE_NOTE_CHARS,
         language,
       })
     : '';
+
+const shortOmissions = ({ parts, tooLarge, language }) => {
+  const messages = MESSAGES[language];
+  const notReviewed = parts.filter((part) => !isReviewed(part)).length;
+  return [
+    notReviewed > 0 ? messages.notReviewedCount(notReviewed) : '',
+    tooLarge.length > 0 ? `${messages.tooLargeNote(tooLarge.length)}.` : '',
+  ]
+    .filter(Boolean)
+    .join('\n');
+};
 
 const fallbackList = ({ fallbackComments, language }) =>
   fallbackComments
@@ -102,8 +110,8 @@ export const buildChunkedReviewBody = ({
     notReviewedBlock({ parts, language }),
     tooLargeNote({ tooLarge, language }),
     droppedOverCap > 0 ? messages.droppedOverCap(droppedOverCap) : '',
-    fallbackList({ fallbackComments, language }),
     partCostsLine({ parts, language }),
+    fallbackList({ fallbackComments, language }),
   ]
     .filter(Boolean)
     .join('\n\n');
@@ -112,6 +120,7 @@ export const buildChunkedReviewBody = ({
 
 export const buildChunkedShortBody = ({
   parts,
+  tooLarge,
   routes,
   model,
   turns,
@@ -127,6 +136,7 @@ export const buildChunkedShortBody = ({
   });
   return [
     heading({ parts, totalCostUsd, costComplete, messages: MESSAGES[language] }),
+    shortOmissions({ parts, tooLarge, language }),
     summaries,
     footer({ routes, model, turns, tokens, language }),
   ]

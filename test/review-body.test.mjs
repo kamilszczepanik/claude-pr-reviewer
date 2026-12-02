@@ -166,12 +166,14 @@ describe('chunked review body', () => {
     en: {
       heading: '**Reviewed in parts:** 2 of 3 parts checked, cost at least 0.41 USD.',
       parts: [
-        '**Part 1** ("/", "scripts/lib", 3 files): No issues. First.',
-        '**Part 2** ("a", "b", "c", …, 12 files): Second.',
+        '**Part 1** ("/", "scripts/lib", files: 3): No issues. First.',
+        '**Part 2** ("a", "b", "c", …, files: 12): Second.',
       ],
+      short:
+        '**Not reviewed:** parts: 1.\n**Skipped files:** files larger than max-diff-bytes, not reviewed: 1.',
       rest: [
-        '**Not reviewed:**\n- Part 3 ("test", 2 files): budget of 6.00 USD reached',
-        '**Skipped files:** 1 files are larger than max-diff-bytes and were not reviewed: "data/big.json".',
+        '**Not reviewed:**\n- Part 3 ("test", files: 2): budget of 6.00 USD reached',
+        '**Skipped files:** files larger than max-diff-bytes, not reviewed: 1 ("data/big.json").',
         'Comments dropped over the limit: 2.',
         'Cost per part: 1: 0.41 USD · 2: cost unknown',
       ],
@@ -184,9 +186,10 @@ describe('chunked review body', () => {
         '**Część 1** ("/", "scripts/lib", plików: 3): Bez uwag. Pierwsza.',
         '**Część 2** ("a", "b", "c", …, plików: 12): Druga.',
       ],
+      short: '**Nie sprawdzone:** części: 1.\n**Pominięte pliki:** pliki większe niż max-diff-bytes, nie sprawdzone: 1.',
       rest: [
         '**Nie sprawdzone:**\n- Część 3 ("test", plików: 2): osiągnięty budżet 6.00 USD',
-        '**Pominięte pliki:** 1 plików jest większych niż max-diff-bytes i nie zostały sprawdzone: "data/big.json".',
+        '**Pominięte pliki:** pliki większe niż max-diff-bytes, nie sprawdzone: 1 ("data/big.json").',
         'Pominięte uwagi ponad limit: 2.',
         'Koszt części: 1: 0.41 USD · 2: koszt nieznany',
       ],
@@ -201,7 +204,10 @@ describe('chunked review body', () => {
         buildChunkedReviewBody(input),
         [texts.heading, ...texts.parts, ...texts.rest, texts.footer].join('\n\n'),
       );
-      assert.equal(buildChunkedShortBody(input), [texts.heading, ...texts.parts, texts.footer].join('\n\n'));
+      assert.equal(
+        buildChunkedShortBody(input),
+        [texts.heading, texts.short, ...texts.parts, texts.footer].join('\n\n'),
+      );
     });
   }
 
@@ -254,6 +260,7 @@ describe('chunked review body', () => {
     assert.ok(!body.includes('<img'));
     assert.doesNotMatch(body, /@(?!​)/);
     assert.ok(body.includes('**Not reviewed:**\n- Part 51'));
-    assert.ok(body.includes('**Skipped files:** 200 files'));
+    assert.ok(body.includes('**Skipped files:** files larger than max-diff-bytes, not reviewed: 200 ('));
+    assert.ok(buildChunkedShortBody(input).includes('**Not reviewed:** parts: 10.\n**Skipped files:**'));
   });
 });

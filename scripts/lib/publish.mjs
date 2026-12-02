@@ -54,13 +54,16 @@ const thrownText = (thrown) => {
 
 const asError = (thrown) => (thrown instanceof Error ? thrown : new Error(thrownText(thrown)));
 
-export const failureLine = ({ error: thrown, secrets }) => {
+export const errorCause = ({ error: thrown, secrets }) => {
   const error = asError(thrown);
   const detail = HIDDEN_MESSAGE_ERRORS.has(error.name)
     ? 'content hidden'
     : apiErrorDetail({ text: String(error.message), secrets });
-  return `Claude review failed: ${error.name}: ${detail}`.slice(0, MAX_LOG_CHARS);
+  return `${error.name}: ${detail}`;
 };
+
+export const failureLine = ({ error, secrets }) =>
+  `Claude review failed: ${errorCause({ error, secrets })}`.slice(0, MAX_LOG_CHARS);
 
 export const withLanguage = async ({ language, run }) => {
   try {

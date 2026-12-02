@@ -1,24 +1,24 @@
 import { runAgentReview } from './agent.mjs';
 import { buildChunkedReviewBody, buildChunkedShortBody } from './chunked-body.mjs';
 import { mergePartComments, splitDiffIntoParts } from './chunks.mjs';
+import { MAX_LOG_CHARS } from './config.mjs';
+import { knownCost, usd } from './cost.mjs';
 import { skipError } from './failure.mjs';
 import { MESSAGES } from './messages.mjs';
 import { buildPrompt, systemPromptFor } from './prompt.mjs';
-import { publishReview } from './publish.mjs';
-import { cleanReview, toInlineComment } from './review-body.mjs';
+import { errorCause, publishReview } from './publish.mjs';
+import { cleanReview, MAX_SUMMARY_CHARS, reviewAttempts } from './review-body.mjs';
 import { runRoutedReview } from './routes.mjs';
-import { sanitizeMarkdown } from './sanitize.mjs';
+import { cleanModelText } from './sanitize.mjs';
 
-const CHUNKED_DEADLINE_MS = 40 * 60_000;
-
-const usd = (amount) => `${amount.toFixed(2)} USD`;
-
-const knownCost = (value) => (typeof value === 'number' && value > 0 ? value : null);
+const MINUTE_MS = 60_000;
+const CHUNKED_DEADLINE_MS = 40 * MINUTE_MS;
+const MIN_PART_TIME_MS = 5 * MINUTE_MS;
 
 const isLocalError = (error) => error?.partLocal === true || error?.name === 'InvalidReviewOutput';
 
 const gateBefore = ({ isFirst, remaining, maxKnownPartCost, costComplete, maxBudgetUsd, deadlineAt, now }) => {
-  if (now() >= deadlineAt) return { kind: 'deadline', text: MESSAGES.en.deadlineReason };
+  if (deadlineAt - now() < MIN_PART_TIME_MS) return { kind: 'deadline', text: MESSAGES.en.deadlineReason };
   if (!costComplete || remaining <= 0 || (!isFirst && remaining < maxKnownPartCost)) {
     return { kind: 'budget', text: MESSAGES.en.budgetReason(usd(maxBudgetUsd)) };
   }
@@ -44,8 +44,8 @@ export const runParts = async ({
   let stop = null;
   let stopError = null;
   let firstLocalError = null;
-  const record = ({ part, outcome = null, reason = null, costUsd = null }) => {
-    const result = { part, outcome, reason, costUsd };
+  const record = ({ part, outcome = null, reason = null, costUsd = null, error = null }) => {
+    const result = { part, outcome, reason, costUsd, error };
     results.push(result);
     onResult(result);
   };
@@ -81,28 +81,48 @@ export const runParts = async ({
       route = outcome.route;
       record({ part, outcome, costUsd: charge({ value: outcome.costUsd, allowance: remaining }) });
     } catch (error) {
+      route = error?.route ?? route;
       const costUsd = charge({ value: error?.costUsd, allowance: remaining });
       if (isLocalError(error)) {
         firstLocalError ??= error;
         failsCheck = true;
-        record({ part, reason: { kind: 'error', text: error.skipReason ?? 'model output rejected' }, costUsd });
+        record({ part, reason: { kind: 'error', text: error.skipReason ?? 'model output rejected' }, costUsd, error });
         continue;
       }
       stop = { kind: 'error', text: error?.skipReason ?? 'review failed' };
       failsCheck ||= error?.skipReason ? error.failsCheck === true : true;
       stopError = error;
-      record({ part, reason: stop, costUsd });
+      record({ part, reason: stop, costUsd, error });
     }
   }
   return { results, spent, costComplete, failsCheck, firstError: stopError ?? firstLocalError };
 };
 
-const partLogLine = ({ result: { part, outcome, reason, costUsd }, count }) => {
+const usageText = ({ turns, tokens }) =>
+  `turns ${turns}, tokens ${tokens.input}/${tokens.output}, cache read ${tokens.cacheRead}, cache write ${tokens.cacheWrite}`;
+
+const costText = (costUsd) => (costUsd === null ? 'cost unknown' : `cost ${usd(costUsd)}`);
+
+const failureCause = ({ error, secrets }) => {
+  if (!error.skipReason) return errorCause({ error, secrets });
+  return error.skipDetail ? `API response: ${error.skipDetail}` : '';
+};
+
+const notReviewedLogLine = ({ label, reason, costUsd, error, secrets }) => {
+  if (!error) return `${label}: not reviewed: ${reason.text}`;
+  const usage = error.tokens ? `, ${usageText({ turns: error.turns ?? 0, tokens: error.tokens })}` : '';
+  const cause = failureCause({ error, secrets });
+  return `${label}: not reviewed: ${reason.text}${usage}, ${costText(costUsd)}${cause ? `; ${cause}` : ''}`.slice(
+    0,
+    MAX_LOG_CHARS,
+  );
+};
+
+const partLogLine = ({ result: { part, outcome, reason, costUsd, error }, count, secrets }) => {
   const label = `Part ${part.index}/${count}`;
-  if (!outcome) return `${label}: not reviewed: ${reason.text}`;
-  const { route, model, turns, tokens } = outcome;
-  const cost = costUsd === null ? 'cost unknown' : `cost ${usd(costUsd)}`;
-  return `${label}: ${part.bytes} B, ${part.files.length} files, route ${MESSAGES.en.routes[route]}, model ${model}, turns ${turns}, tokens ${tokens.input}/${tokens.output}, cache read ${tokens.cacheRead}, cache write ${tokens.cacheWrite}, ${cost}`;
+  if (!outcome) return notReviewedLogLine({ label, reason, costUsd, error, secrets });
+  const { route, model } = outcome;
+  return `${label}: ${part.bytes} B, ${part.files.length} files, route ${MESSAGES.en.routes[route]}, model ${model}, ${usageText(outcome)}, ${costText(costUsd)}`;
 };
 
 const reasonText = ({ reason, maxBudgetUsd, language }) => {
@@ -112,7 +132,7 @@ const reasonText = ({ reason, maxBudgetUsd, language }) => {
 };
 
 const cleanSummary = ({ summary, secrets, language }) =>
-  cleanReview({ review: { summary, comments: [] }, secrets, language }).summary;
+  cleanModelText({ text: summary, secrets, maxChars: MAX_SUMMARY_CHARS, language });
 
 const bodyParts = ({ results, maxBudgetUsd, secrets, language }) =>
   results.map(({ part, outcome, reason, costUsd }) => ({
@@ -125,37 +145,28 @@ const bodyParts = ({ results, maxBudgetUsd, secrets, language }) =>
       : { reason: reasonText({ reason, maxBudgetUsd, language }) }),
   }));
 
-const sumUsage = (outcomes) =>
-  outcomes.reduce(
-    (total, { turns, tokens, denials }) => ({
-      turns: total.turns + turns,
-      tokens: { input: total.tokens.input + tokens.input, output: total.tokens.output + tokens.output },
-      denials: total.denials + denials,
-    }),
-    { turns: 0, tokens: { input: 0, output: 0 }, denials: 0 },
-  );
+const TOKEN_FIELDS = ['input', 'output', 'cacheRead', 'cacheWrite'];
 
-const chunkedAttempts = ({ headSha, comments, bodyInput }) => {
-  const inline = comments.map((comment) => toInlineComment({ ...comment, language: bodyInput.language }));
-  return [
-    { commitId: headSha, body: buildChunkedReviewBody(bodyInput), comments: inline },
-    ...(inline.length > 0
-      ? [
-          {
-            commitId: headSha,
-            body: buildChunkedReviewBody({ ...bodyInput, fallbackComments: comments }),
-            comments: [],
-          },
-        ]
-      : []),
-    { body: buildChunkedShortBody(bodyInput), comments: [] },
-  ];
-};
+const sumUsage = (results) =>
+  results
+    .map(({ outcome, error }) => outcome ?? error)
+    .filter((usage) => usage?.tokens)
+    .reduce(
+      (total, { turns = 0, tokens, denials = 0 }) => ({
+        turns: total.turns + turns,
+        tokens: Object.fromEntries(TOKEN_FIELDS.map((field) => [field, total.tokens[field] + (tokens[field] ?? 0)])),
+        denials: total.denials + denials,
+      }),
+      { turns: 0, tokens: Object.fromEntries(TOKEN_FIELDS.map((field) => [field, 0])), denials: 0 },
+    );
 
 const nothingReviewed = ({ parts, run }) => {
-  if (run.firstError) return run.firstError;
   if (parts.length === 0) return skipError('every file is larger than max-diff-bytes');
-  return skipError(run.results[0].reason.text);
+  const first = run.results.find(({ error }) => error === run.firstError) ?? run.results[0];
+  return Object.assign(skipError(`${first.reason.text}; parts reviewed: 0 of ${parts.length}`), {
+    skipDetail: run.firstError?.skipDetail,
+    failsCheck: run.failsCheck,
+  });
 };
 
 export const reviewInParts = async ({
@@ -215,7 +226,7 @@ export const reviewInParts = async ({
     deadlineAt,
     now,
     reviewPart,
-    onResult: (result) => log(partLogLine({ result, count: parts.length })),
+    onResult: (result) => log(partLogLine({ result, count: parts.length, secrets })),
   });
   const reviewed = run.results.filter(({ outcome }) => outcome);
   if (reviewed.length === 0) throw nothingReviewed({ parts, run });
@@ -224,11 +235,9 @@ export const reviewInParts = async ({
     fullDiff,
     maxComments: config.maxComments,
   });
-  const comments = cleanReview({ review: { summary: '', comments: merged.comments }, secrets, language }).comments.map(
-    (comment) => ({ ...comment, body: sanitizeMarkdown({ text: comment.body, language }) }),
-  );
+  const { comments } = cleanReview({ review: { summary: '', comments: merged.comments }, secrets, language });
   const outcomes = reviewed.map(({ outcome }) => outcome);
-  const usage = sumUsage(outcomes);
+  const usage = sumUsage(run.results);
   const bodyInput = {
     parts: bodyParts({ results: run.results, maxBudgetUsd: config.maxBudgetUsd, secrets, language }),
     tooLarge,
@@ -241,12 +250,21 @@ export const reviewInParts = async ({
     costComplete: run.costComplete,
     language,
   };
-  const used = await publishReview({ github, attempts: chunkedAttempts({ headSha, comments, bodyInput }) });
+  const attempts = reviewAttempts({
+    headSha,
+    comments,
+    bodyInput,
+    buildBody: buildChunkedReviewBody,
+    buildShort: buildChunkedShortBody,
+  });
+  const used = await publishReview({ github, attempts });
   const total = `${run.costComplete ? '' : 'at least '}${usd(run.spent)}`;
   log(
-    `Result: ${comments.length} comments, publish variant ${used}, outside the diff ${merged.droppedOutsideDiff}, outside the part ${merged.droppedOutsidePart}, parts reviewed ${reviewed.length}/${parts.length}, cost ${total}, tool denials ${usage.denials}`,
+    `Result: ${comments.length} comments, publish variant ${used}, outside the diff ${merged.droppedOutsideDiff}, outside the part ${merged.droppedOutsidePart}, parts reviewed ${reviewed.length}/${parts.length}, ${usageText(usage)}, cost ${total}, tool denials ${usage.denials}`,
   );
   if (run.failsCheck) {
-    throw new Error(`Review published for ${reviewed.length} of ${parts.length} parts; a part failed`);
+    throw new Error(`Review published for ${reviewed.length} of ${parts.length} parts; a part failed`, {
+      cause: run.firstError,
+    });
   }
 };

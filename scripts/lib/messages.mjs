@@ -15,11 +15,11 @@ export const MESSAGES = {
     redacted: '[redacted]',
     chunkedHeading: ({ reviewed, total, cost }) =>
       `**Reviewed in parts:** ${reviewed} of ${total} parts checked, cost ${cost}.`,
-    partLine: ({ index, dirs, files, summary }) => `**Part ${index}** (${dirs}, ${files} files): ${summary}`,
+    partLine: ({ index, dirs, files, summary }) => `**Part ${index}** (${dirs}, files: ${files}): ${summary}`,
     notReviewedHeading: '**Not reviewed:**',
-    notReviewedLine: ({ index, dirs, files, reason }) => `- Part ${index} (${dirs}, ${files} files): ${reason}`,
-    tooLargeNote: (count) =>
-      `**Skipped files:** ${count} files are larger than max-diff-bytes and were not reviewed`,
+    notReviewedLine: ({ index, dirs, files, reason }) => `- Part ${index} (${dirs}, files: ${files}): ${reason}`,
+    notReviewedCount: (count) => `**Not reviewed:** parts: ${count}.`,
+    tooLargeNote: (count) => `**Skipped files:** files larger than max-diff-bytes, not reviewed: ${count}`,
     partCosts: (list) => `Cost per part: ${list}`,
     costUnknown: 'cost unknown',
     costAtLeast: (cost) => `at least ${cost}`,
@@ -45,8 +45,8 @@ export const MESSAGES = {
     partLine: ({ index, dirs, files, summary }) => `**Część ${index}** (${dirs}, plików: ${files}): ${summary}`,
     notReviewedHeading: '**Nie sprawdzone:**',
     notReviewedLine: ({ index, dirs, files, reason }) => `- Część ${index} (${dirs}, plików: ${files}): ${reason}`,
-    tooLargeNote: (count) =>
-      `**Pominięte pliki:** ${count} plików jest większych niż max-diff-bytes i nie zostały sprawdzone`,
+    notReviewedCount: (count) => `**Nie sprawdzone:** części: ${count}.`,
+    tooLargeNote: (count) => `**Pominięte pliki:** pliki większe niż max-diff-bytes, nie sprawdzone: ${count}`,
     partCosts: (list) => `Koszt części: ${list}`,
     costUnknown: 'koszt nieznany',
     costAtLeast: (cost) => `co najmniej ${cost}`,

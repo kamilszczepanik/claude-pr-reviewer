@@ -1,5 +1,5 @@
 import { rightLinesByPath, splitDiffByFile } from './diff.mjs';
-import { SEVERITIES, selectComments } from './review-result.mjs';
+import { selectComments, severityRank } from './review-result.mjs';
 
 const sumBytes = (items) => items.reduce((total, item) => total + item.bytes, 0);
 
@@ -73,8 +73,6 @@ export const splitDiffIntoParts = ({ diff, maxBytes }) => {
   });
   return { parts, tooLarge };
 };
-
-const severityRank = (severity) => SEVERITIES.indexOf(severity);
 
 export const mergePartComments = ({ partResults, fullDiff, maxComments }) => {
   const byLocation = new Map();

@@ -27,7 +27,11 @@ const timedOut = () =>
 
 const rejectedOutput = () =>
   withCost({
-    error: Object.assign(new Error('Model output rejected: not JSON'), { name: 'InvalidReviewOutput' }),
+    error: Object.assign(new Error('Model output rejected: not JSON'), {
+      name: 'InvalidReviewOutput',
+      turns: 1,
+      tokens: { input: 5, output: 2, cacheRead: 3, cacheWrite: 4 },
+    }),
     costUsd: 0.25,
   });
 
@@ -179,6 +183,40 @@ describe('runParts', () => {
       failsCheck: false,
     },
     {
+      label: 'starts the next part on the gateway once a part failed there',
+      count: 2,
+      maxBudgetUsd: 4,
+      script: [
+        { error: Object.assign(rejectedOutput(), { route: 'gateway' }) },
+        { outcome: done({ costUsd: 0.5, route: 'gateway' }) },
+      ],
+      calls: [
+        { index: 1, route: 'api', maxBudgetUsd: 4 },
+        { index: 2, route: 'gateway', maxBudgetUsd: 3.75 },
+      ],
+      results: [
+        { index: 1, reviewed: false, reason: { kind: 'error', text: 'model output rejected' }, costUsd: 0.25 },
+        { index: 2, reviewed: true, reason: null, costUsd: 0.5 },
+      ],
+      spent: 0.75,
+      costComplete: true,
+      failsCheck: true,
+    },
+    {
+      label: 'starts no part with less than five minutes left before the deadline',
+      count: 2,
+      maxBudgetUsd: 4,
+      script: [{ outcome: done({ costUsd: 0.5 }), minutesAfter: 36 }],
+      calls: [{ index: 1, route: 'api', maxBudgetUsd: 4 }],
+      results: [
+        { index: 1, reviewed: true, reason: null, costUsd: 0.5 },
+        { index: 2, reviewed: false, reason: deadline, costUsd: null },
+      ],
+      spent: 0.5,
+      costComplete: true,
+      failsCheck: false,
+    },
+    {
       label: 'marks the parts after the deadline of the whole review',
       count: 3,
       maxBudgetUsd: 4,
@@ -274,8 +312,10 @@ describe('reviewInParts', () => {
       calls: 3,
       published: ['b/y.ts:1', 'a/x.ts:1'],
       notReviewed: null,
+      partLog:
+        'Part 3/3: 77 B, 1 files, route API credit, model claude-sonnet-5-5, turns 2, tokens 1/1, cache read 0, cache write 0, cost 0.75 USD',
       result:
-        'Result: 2 comments, publish variant 0, outside the diff 0, outside the part 1, parts reviewed 3/3, cost 1.50 USD, tool denials 0',
+        'Result: 2 comments, publish variant 0, outside the diff 0, outside the part 1, parts reviewed 3/3, turns 6, tokens 3/3, cache read 0, cache write 0, cost 1.50 USD, tool denials 0',
       exitCode: 0,
     },
     {
@@ -284,9 +324,10 @@ describe('reviewInParts', () => {
       calls: 2,
       published: ['a/x.ts:1', 'a/x.ts:2'],
       notReviewed:
-        '- Part 2 ("b", 1 files): Anthropic API rejected the request (400)\n- Part 3 ("c", 1 files): Anthropic API rejected the request (400)',
+        '- Part 2 ("b", files: 1): Anthropic API rejected the request (400)\n- Part 3 ("c", files: 1): Anthropic API rejected the request (400)',
+      partLog: 'Part 2/3: not reviewed: Anthropic API rejected the request (400), cost unknown; API response: bad request',
       result:
-        'Result: 2 comments, publish variant 0, outside the diff 0, outside the part 0, parts reviewed 1/3, cost at least 0.50 USD, tool denials 0',
+        'Result: 2 comments, publish variant 0, outside the diff 0, outside the part 0, parts reviewed 1/3, turns 2, tokens 1/1, cache read 0, cache write 0, cost at least 0.50 USD, tool denials 0',
       exitCode: 1,
     },
     {
@@ -294,13 +335,25 @@ describe('reviewInParts', () => {
       script: [{ outcome: firstPart }, { error: rejectedOutput() }, { outcome: done({ costUsd: 0.75 }) }],
       calls: 3,
       published: ['a/x.ts:1', 'a/x.ts:2'],
-      notReviewed: '- Part 2 ("b", 1 files): model output rejected',
+      notReviewed: '- Part 2 ("b", files: 1): model output rejected',
+      partLog:
+        'Part 2/3: not reviewed: model output rejected, turns 1, tokens 5/2, cache read 3, cache write 4, cost 0.25 USD; InvalidReviewOutput: Model output rejected: not JSON',
       result:
-        'Result: 2 comments, publish variant 0, outside the diff 0, outside the part 0, parts reviewed 2/3, cost 1.50 USD, tool denials 0',
+        'Result: 2 comments, publish variant 0, outside the diff 0, outside the part 0, parts reviewed 2/3, turns 5, tokens 7/4, cache read 3, cache write 4, cost 1.50 USD, tool denials 0',
+      exitCode: 1,
+    },
+    {
+      label: 'fails the check with a skip comment when a local failure leaves no part reviewed',
+      script: [{ error: timedOut() }],
+      calls: 1,
+      published: null,
+      notReviewed: 'Claude review skipped: timed out after 15 min; parts reviewed: 0 of 3.',
+      partLog: 'Part 1/3: not reviewed: timed out after 15 min, cost unknown',
+      result: 'Claude review skipped: timed out after 15 min; parts reviewed: 0 of 3',
       exitCode: 1,
     },
   ];
-  for (const { label, script, calls, published, notReviewed, result, exitCode } of cases) {
+  for (const { label, script, calls, published, notReviewed, partLog, result, exitCode } of cases) {
     it(`reviews the parts in order through the agent: ${label}`, async () => {
       const prompts = [];
       const runAgent = async ({ prompt }) => {
@@ -310,8 +363,13 @@ describe('reviewInParts', () => {
         return step.outcome;
       };
       const reviews = [];
+      const posted = [];
       const lines = [];
-      const github = { postReview: async (review) => reviews.push(review) };
+      const github = {
+        postReview: async (review) => reviews.push(review),
+        listComments: async () => [],
+        postComment: async (body) => posted.push(body),
+      };
       const run = () =>
         reviewInParts({
           config,
@@ -332,11 +390,14 @@ describe('reviewInParts', () => {
         assert.ok(prompt.includes(`reviewed in 3 parts; the diff below is part ${position + 1}.`));
         assert.deepEqual(PATHS.filter((path) => prompt.includes(path)), [PATHS[position]]);
       });
-      assert.equal(reviews.length, 1);
-      assert.deepEqual(reviews[0].comments.map(({ path, line }) => `${path}:${line}`), published);
-      assert.equal(reviews[0].body.includes('**Not reviewed:**'), notReviewed !== null);
-      if (notReviewed) assert.ok(reviews[0].body.includes(notReviewed));
-      assert.ok(lines.includes(result));
+      assert.equal(reviews.length, published ? 1 : 0);
+      if (published) {
+        assert.deepEqual(reviews[0].comments.map(({ path, line }) => `${path}:${line}`), published);
+        assert.equal(reviews[0].body.includes('**Not reviewed:**'), notReviewed !== null);
+      }
+      if (notReviewed) assert.ok([...reviews.map(({ body }) => body), ...posted].some((body) => body.includes(notReviewed)));
+      assert.ok(lines.includes(partLog), lines.join('\n'));
+      assert.ok(lines.includes(result), lines.join('\n'));
     });
   }
 });
