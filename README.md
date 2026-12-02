@@ -93,7 +93,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: write
-    uses: kamilszczepanik/claude-pr-reviewer/.github/workflows/review.yml@3240e63c7e7bae9c3fe493630a7dcce04fe6ae47 # v1.6.0
+    uses: kamilszczepanik/claude-pr-reviewer/.github/workflows/review.yml@39d3feeacbc5522102aad6c0b1554ed4f94a6227 # v1.6.0
     with:
       pr-number: ${{ inputs.pr-number }}
     secrets:
@@ -169,7 +169,7 @@ behind the pin must not change without a visible change in your workflow. Add th
 
 | Version  | SHA                                        |
 | -------- | ------------------------------------------ |
-| `v1.6.0` | `3240e63c7e7bae9c3fe493630a7dcce04fe6ae47` |
+| `v1.6.0` | `39d3feeacbc5522102aad6c0b1554ed4f94a6227` |
 | `v1.5.0` | `9a9f06675ac799e0ddce4d160899d15a51a8f8c0` |
 | `v1.4.1` | `2d24e5d68433b0e014ee1c7ade9207acb8bc587e` |
 | `v1.4.0` | `1313a005734da1b79cea63a5001594c74efb94d7` |
