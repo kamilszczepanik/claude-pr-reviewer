@@ -15,7 +15,12 @@ describe('reviewOutcome', () => {
   };
   const NO_TOKENS = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
   const USAGE = {
-    'claude-sonnet-5-5': { inputTokens: 10, outputTokens: 20, cacheReadInputTokens: 300, cacheCreationInputTokens: 4000 },
+    'claude-sonnet-5-5': {
+      inputTokens: 10,
+      outputTokens: 20,
+      cacheReadInputTokens: 300,
+      cacheCreationInputTokens: 4000,
+    },
     'claude-haiku-5-5': { inputTokens: 1, outputTokens: 2, cacheReadInputTokens: 30, cacheCreationInputTokens: 400 },
   };
   const USAGE_TOKENS = { input: 4741, output: 22, cacheRead: 330, cacheWrite: 4400 };
