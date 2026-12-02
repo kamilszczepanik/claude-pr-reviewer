@@ -7,8 +7,10 @@ const sumTokens = (modelUsage = {}) =>
     (total, usage) => ({
       input: total.input + usage.inputTokens + usage.cacheReadInputTokens + usage.cacheCreationInputTokens,
       output: total.output + usage.outputTokens,
+      cacheRead: total.cacheRead + usage.cacheReadInputTokens,
+      cacheWrite: total.cacheWrite + usage.cacheCreationInputTokens,
     }),
-    { input: 0, output: 0 },
+    { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
   );
 
 const sdkErrorText = (result) => {
@@ -19,8 +21,18 @@ const sdkErrorText = (result) => {
 const interrupted = ({ subtype, detail }) =>
   new Error(`Review interrupted: ${subtype}${detail ? `; API response: ${detail}` : ''}`);
 
-export const reviewOutcome = ({ result, maxBudgetUsd, guardDenials, secrets, route = 'api' }) => {
-  if (result.subtype === 'error_max_turns') throw skipError(`turn limit of ${MAX_TURNS} exhausted`);
+const partLocal = (error) => Object.assign(error, { partLocal: true });
+
+const parsedReview = (result) => {
+  try {
+    return parseReview(result.structured_output ?? result.result);
+  } catch (error) {
+    throw error.name === 'InvalidReviewOutput' ? partLocal(error) : error;
+  }
+};
+
+const settle = ({ result, maxBudgetUsd, guardDenials, secrets, route }) => {
+  if (result.subtype === 'error_max_turns') throw partLocal(skipError(`turn limit of ${MAX_TURNS} exhausted`));
   if (result.subtype === 'error_max_budget_usd') throw skipError(`budget of ${maxBudgetUsd} USD exceeded`);
   const errorText = sdkErrorText(result);
   if (result.is_error) {
@@ -31,10 +43,22 @@ export const reviewOutcome = ({ result, maxBudgetUsd, guardDenials, secrets, rou
     throw interrupted({ subtype: result.subtype, detail: apiErrorDetail({ text: errorText, secrets }) });
   }
   return {
-    review: parseReview(result.structured_output ?? result.result),
+    review: parsedReview(result),
     turns: result.num_turns,
     tokens: sumTokens(result.modelUsage),
     costUsd: result.total_cost_usd ?? 0,
     denials: guardDenials + (result.permission_denials?.length ?? 0),
   };
+};
+
+export const reviewOutcome = ({ result, maxBudgetUsd, guardDenials, secrets, route = 'api' }) => {
+  try {
+    return settle({ result, maxBudgetUsd, guardDenials, secrets, route });
+  } catch (error) {
+    throw Object.assign(error, {
+      costUsd: result.total_cost_usd ?? 0,
+      tokens: sumTokens(result.modelUsage),
+      turns: result.num_turns ?? 0,
+    });
+  }
 };

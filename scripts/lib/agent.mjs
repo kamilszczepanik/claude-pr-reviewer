@@ -33,7 +33,8 @@ const agentEnv = () =>
     PASSED_ENV.filter((name) => process.env[name] !== undefined).map((name) => [name, process.env[name]]),
   );
 
-const timeoutError = (timeoutMs) => skipError(`timed out after ${Math.ceil(timeoutMs / 60_000)} min`);
+const timeoutError = (timeoutMs) =>
+  Object.assign(skipError(`timed out after ${Math.ceil(timeoutMs / 60_000)} min`), { partLocal: true });
 
 const collectResult = async ({
   model,
