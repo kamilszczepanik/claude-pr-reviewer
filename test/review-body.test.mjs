@@ -243,8 +243,8 @@ describe('chunked review body', () => {
     };
     const body = buildChunkedReviewBody(input);
     for (const text of [body, buildChunkedShortBody(input)]) {
-      assert.equal(text.match(/<\u200Bdetails/g)?.length ?? 0, text.match(/`<\u200Bdetails>y+`/g)?.length ?? 0);
-      assert.ok(!text.includes('&lt;details'));
+      assert.equal(text.match(/&lt;details/g)?.length ?? 0, text.match(/`&lt;details>y+`/g)?.length ?? 0);
+      assert.ok(!text.includes('<details'));
     }
     assert.ok(body.length < GITHUB_BODY_LIMIT);
     assert.ok(body.includes('("src/\\`\\`\\`p0\\`&lt;img src=x>&#91;a&#93;(b)@​kamil0"'));

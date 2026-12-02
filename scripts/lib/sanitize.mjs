@@ -28,27 +28,14 @@ export const redactSecrets = ({ text, secrets, language = 'en' }) => {
   return TOKEN_PATTERNS.reduce((redacted, pattern) => redacted.replace(pattern, mark), withoutKnown);
 };
 
-const sanitizeProse = ({ prose, imagePlaceholder }) =>
-  prose
+const sanitizeOnce = ({ text, imagePlaceholder }) =>
+  text
     .replace(INLINE_IMAGE, imagePlaceholder)
     .replace(REFERENCE_IMAGE, imagePlaceholder)
     .replace(REFERENCE_DEFINITION, '')
     .replace(INLINE_LINK, '$1 ($2)')
     .replace(HTML_OPENING, '&lt;')
     .replace(MENTION, `$1@${ZERO_WIDTH_SPACE}$2`);
-
-const neutraliseCode = (code) =>
-  code.replace(HTML_OPENING, `<${ZERO_WIDTH_SPACE}`).replace(MENTION, `$1@${ZERO_WIDTH_SPACE}$2`);
-
-const sanitizeOnce = ({ text, imagePlaceholder }) => {
-  let sanitized = '';
-  let position = 0;
-  for (const { 0: code, index } of text.matchAll(CODE_SEGMENT)) {
-    sanitized += `${sanitizeProse({ prose: text.slice(position, index), imagePlaceholder })}${neutraliseCode(code)}`;
-    position = index + code.length;
-  }
-  return `${sanitized}${sanitizeProse({ prose: text.slice(position), imagePlaceholder })}`;
-};
 
 export const sanitizeMarkdown = ({ text, language = 'en' }) => {
   const { imagePlaceholder } = MESSAGES[language];

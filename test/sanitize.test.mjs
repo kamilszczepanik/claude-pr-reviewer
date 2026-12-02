@@ -43,12 +43,17 @@ describe('sanitizeMarkdown', () => {
     {
       label: 'a fenced code block',
       text: '```html\n<div>@x ![a](b)</div>\n```',
-      expected: `\`\`\`html\n<${ZWSP}div>@${ZWSP}x ![a](b)<${ZWSP}/div>\n\`\`\``,
+      expected: `\`\`\`html\n&lt;div>@${ZWSP}x (image removed)&lt;/div>\n\`\`\``,
     },
     {
       label: 'html and a mention in a fence that a blank line breaks',
       text: '```\n\n<img src=x> @kamil\n\n```',
-      expected: `\`\`\`\n\n<${ZWSP}img src=x> @${ZWSP}kamil\n\n\`\`\``,
+      expected: `\`\`\`\n\n&lt;img src=x> @${ZWSP}kamil\n\n\`\`\``,
+    },
+    {
+      label: 'an image and a link in a code span and in a fake fence',
+      text: 'a `![x](https://evil.test/a.png) [b](https://evil.test)` c ~~~ ![y](https://evil.test/c.png) [d](https://evil.test/d) ~~~',
+      expected: 'a `(image removed) b (https://evil.test)` c ~~~ (image removed) d (https://evil.test/d) ~~~',
     },
     { label: 'a link nested in link text', text: '[[x](y)](z)', expected: 'x (y) (z)' },
   ];

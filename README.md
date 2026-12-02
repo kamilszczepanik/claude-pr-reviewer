@@ -203,8 +203,9 @@ With `review-mode: chunked` the whole diff is reviewed instead:
   not reviewed: budget. A part whose cost is unknown uses up the remaining budget and stops the run in the same way.
 - A part that fails locally (invalid model output, time limit) is listed as not reviewed with its reason, and the
   check fails after the partial review is published.
-- Everything the review publishes goes through one sanitizer: `<` is escaped and `@mentions` are neutralized
-  everywhere, code spans included, in `single` mode too.
+- Everything the review publishes goes through one sanitizer, in `single` mode too: images are replaced by a
+  placeholder, links and reference definitions are neutralized, `<` is escaped and `@mentions` are neutralized
+  everywhere, code spans and code blocks included.
 - A diff that fits in one part is reviewed exactly as in `single` mode.
 
 Turn `chunked` on by hand only, for example as a `workflow_dispatch` input of your caller workflow:
