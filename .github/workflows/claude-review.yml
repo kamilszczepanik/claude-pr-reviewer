@@ -23,7 +23,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: write
-    uses: kamilszczepanik/claude-pr-reviewer/.github/workflows/review.yml@9a9f06675ac799e0ddce4d160899d15a51a8f8c0
+    uses: kamilszczepanik/claude-pr-reviewer/.github/workflows/review.yml@39d3feeacbc5522102aad6c0b1554ed4f94a6227
     with:
       pr-number: ${{ inputs.pr-number }}
     secrets:

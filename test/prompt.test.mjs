@@ -27,6 +27,31 @@ describe('buildPrompt', () => {
     }
     assert.ok(prompt.length < 1_000);
   });
+
+  const partInput = {
+    title: 'Tytuł',
+    description: 'Opis',
+    rubric: 'reguły',
+    diff: '+ zmiana',
+    omittedFiles: ['a.ts'],
+    maxComments: 5,
+  };
+
+  it('names the part in the second paragraph, before the pull request data, with only the given numbers', () => {
+    const paragraphs = buildPrompt({ ...partInput, part: { index: 2, count: 8 } }).split('\n\n');
+    assert.equal(
+      paragraphs[1],
+      'This pull request is reviewed in 8 parts; the diff below is part 2. The other parts are reviewed separately: comment only on files in this diff, and read other files only for context.',
+    );
+    assert.ok(paragraphs.findIndex((paragraph) => paragraph.startsWith('<pr_title>')) > 1);
+    assert.deepEqual(paragraphs[1].match(/\d+/g), ['8', '2']);
+  });
+
+  it('leaves the prompt unchanged without a part or with a single part', () => {
+    const plain = buildPrompt(partInput);
+    assert.equal(buildPrompt({ ...partInput, part: undefined }), plain);
+    assert.equal(buildPrompt({ ...partInput, part: { index: 1, count: 1 } }), plain);
+  });
 });
 
 const lastLine = (text) => text.split('\n').at(-1);

@@ -39,7 +39,7 @@ export const parseReview = (value) => {
   return parsed.data;
 };
 
-const severityRank = (severity) => SEVERITIES.indexOf(severity);
+export const severityRank = (severity) => SEVERITIES.indexOf(severity);
 
 export const selectComments = ({ comments, validLines, maxComments }) => {
   const insideDiff = comments.filter(({ path, line }) => validLines.get(path)?.has(line) ?? false);

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
+import { readConfig } from '../scripts/lib/config.mjs';
 import { rightLinesByPath, splitDiffByFile, truncateDiff } from '../scripts/lib/diff.mjs';
 import { parseReview, selectComments } from '../scripts/lib/review-result.mjs';
 
@@ -138,6 +139,26 @@ describe('parseReview', () => {
   for (const { label, value } of invalid) {
     it(`throws on ${label}`, () => {
       assert.throws(() => parseReview(value));
+    });
+  }
+});
+
+describe('readConfig reviewMode', () => {
+  const baseEnv = { GITHUB_REPOSITORY: 'o/r', GH_TOKEN: 'token', PR_NUMBER: '7' };
+  const cases = [
+    { label: 'no input', mode: undefined, expected: 'single' },
+    { label: 'single', mode: 'single', expected: 'single' },
+    { label: 'chunked', mode: 'chunked', expected: 'chunked' },
+    { label: 'an unknown value', mode: 'bogus', error: 'review-mode must be single or chunked' },
+  ];
+  for (const { label, mode, expected, error } of cases) {
+    it(`reads ${label}`, async () => {
+      const read = readConfig({ ...baseEnv, ...(mode === undefined ? {} : { REVIEW_MODE: mode }) });
+      if (error) {
+        await assert.rejects(read, { message: error });
+        return;
+      }
+      assert.equal((await read).reviewMode, expected);
     });
   }
 });

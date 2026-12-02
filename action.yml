@@ -14,6 +14,10 @@ inputs:
     description: Hard cost cap of one review in USD
     required: false
     default: '2'
+  review-mode:
+    description: single reviews one diff cut at max-diff-bytes; chunked reviews the whole diff in parts within max-budget-usd
+    required: false
+    default: single
   pr-number:
     description: Pull request number
     required: true
@@ -51,6 +55,7 @@ runs:
         MAX_COMMENTS: ${{ inputs.max-comments }}
         MAX_DIFF_BYTES: ${{ inputs.max-diff-bytes }}
         MAX_BUDGET_USD: ${{ inputs.max-budget-usd }}
+        REVIEW_MODE: ${{ inputs.review-mode }}
         PR_NUMBER: ${{ inputs.pr-number }}
         HEAD_SHA: ${{ inputs.head-sha }}
         REPO_DIR: ${{ inputs.repo-dir }}

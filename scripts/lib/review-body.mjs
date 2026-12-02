@@ -1,11 +1,11 @@
 import { MESSAGES } from './messages.mjs';
-import { capLength, cleanModelText, sanitizeMarkdown } from './sanitize.mjs';
+import { capMarkdown, cleanModelText, sanitizeMarkdown } from './sanitize.mjs';
 
 export const GITHUB_BODY_LIMIT = 65_536;
-const MAX_SUMMARY_CHARS = 3_000;
+export const MAX_SUMMARY_CHARS = 3_000;
 const MAX_COMMENT_CHARS = 4_000;
-const MAX_SHORT_SUMMARY_CHARS = 1_000;
-const MAX_BODY_CHARS = 60_000;
+export const MAX_SHORT_SUMMARY_CHARS = 1_000;
+export const MAX_BODY_CHARS = 60_000;
 const MAX_OMITTED_NOTE_CHARS = 5_000;
 
 export const cleanReview = ({ review, secrets, language = 'en' }) => ({
@@ -26,17 +26,29 @@ export const toInlineComment = ({ path, line, severity, body, language = 'en' })
   };
 };
 
-const statusLine = ({ route, model, turns, tokens, language }) => {
+export const reviewAttempts = ({ headSha, comments, bodyInput, buildBody, buildShort }) => {
+  const inline = comments.map((comment) => toInlineComment({ ...comment, language: bodyInput.language }));
+  return [
+    { commitId: headSha, body: buildBody(bodyInput), comments: inline },
+    ...(inline.length > 0
+      ? [{ commitId: headSha, body: buildBody({ ...bodyInput, fallbackComments: comments }), comments: [] }]
+      : []),
+    { body: buildShort(bodyInput), comments: [] },
+  ];
+};
+
+export const statusLine = ({ route, model, turns, tokens, language }) => {
   const messages = MESSAGES[language];
-  return `<sub>${messages.footer({ route: messages.routes[route], model, turns, tokens })}</sub>`;
+  const routeName = [route]
+    .flat()
+    .map((key) => messages.routes[key])
+    .join(' + ');
+  return `<sub>${messages.footer({ route: routeName, model, turns, tokens })}</sub>`;
 };
 
 const omittedFilesNote = ({ omittedFiles, language }) =>
-  capLength({
-    text: sanitizeMarkdown({
-      text: `${MESSAGES[language].truncationNote(omittedFiles.length)}: ${omittedFiles.map((path) => JSON.stringify(path)).join(', ')}.`,
-      language,
-    }),
+  capMarkdown({
+    text: `${MESSAGES[language].truncationNote(omittedFiles.length)}: ${omittedFiles.map((path) => JSON.stringify(path)).join(', ')}.`,
     maxChars: MAX_OMITTED_NOTE_CHARS,
     language,
   });
@@ -62,10 +74,10 @@ export const buildReviewBody = ({
     }),
   );
   const content = [truncation, summary, dropped, fallback.join('\n')].filter(Boolean).join('\n\n');
-  return `${capLength({ text: content, maxChars: MAX_BODY_CHARS, language })}\n\n${statusLine({ route, model, turns, tokens, language })}`;
+  return `${capMarkdown({ text: content, maxChars: MAX_BODY_CHARS, language })}\n\n${statusLine({ route, model, turns, tokens, language })}`;
 };
 
 export const buildShortBody = ({ summary, route, model, turns, tokens, omittedFiles, language = 'en' }) => {
   const truncation = omittedFiles.length > 0 ? `${MESSAGES[language].truncationNote(omittedFiles.length)}.\n\n` : '';
-  return `${truncation}${capLength({ text: summary, maxChars: MAX_SHORT_SUMMARY_CHARS, language })}\n\n${statusLine({ route, model, turns, tokens, language })}`;
+  return `${truncation}${capMarkdown({ text: summary, maxChars: MAX_SHORT_SUMMARY_CHARS, language })}\n\n${statusLine({ route, model, turns, tokens, language })}`;
 };

@@ -30,30 +30,47 @@ const GATEWAY_NAME = 'AI gateway';
 
 const gatewayJoinReason = (reason) => `${GATEWAY_NAME}: ${reason.replace(`${GATEWAY_NAME} `, '')}`;
 
-const joinedSkip = ({ reason, cause }) =>
-  Object.assign(skipError(reason), { failsCheck: cause.failsCheck, skipDetail: cause.skipDetail });
+const CARRIED_FIELDS = ['failsCheck', 'skipDetail', 'partLocal', 'costUsd', 'tokens', 'turns'];
 
-export const runRoutedReview = async ({ route, config, attempt, log, now = Date.now }) => {
-  const deadline = now() + REVIEW_DEADLINE_MS;
+const joinedSkip = ({ reason, cause }) =>
+  Object.assign(
+    skipError(reason),
+    Object.fromEntries(CARRIED_FIELDS.filter((field) => cause[field] !== undefined).map((field) => [field, cause[field]])),
+  );
+
+const timeLeft = ({ deadline, now }) => Math.min(ATTEMPT_TIMEOUT_MS, Math.max(0, deadline - now()));
+
+const onRoute = ({ error, route }) => {
+  if (error !== null && typeof error === 'object') error.route = route;
+  return error;
+};
+
+export const runRoutedReview = async ({ route, config, attempt, log, deadlineAt, now = Date.now }) => {
+  const deadline = Math.min(now() + REVIEW_DEADLINE_MS, deadlineAt ?? Number.POSITIVE_INFINITY);
   try {
-    return await attemptOn({ route, config, attempt, timeoutMs: ATTEMPT_TIMEOUT_MS });
+    return await attemptOn({ route, config, attempt, timeoutMs: timeLeft({ deadline, now }) });
   } catch (error) {
-    if (route !== 'api' || !error.skipReason || error.fallback !== true) throw error;
+    if (route !== 'api' || !error.skipReason || error.fallback !== true) throw onRoute({ error, route });
     if (!config.gatewayKey) {
-      throw joinedSkip({
-        reason: `${error.skipReason}; ${GATEWAY_NAME} not configured (no AI_GATEWAY_API_KEY secret)`,
-        cause: error,
+      throw onRoute({
+        error: joinedSkip({
+          reason: `${error.skipReason}; ${GATEWAY_NAME} not configured (no AI_GATEWAY_API_KEY secret)`,
+          cause: error,
+        }),
+        route,
       });
     }
     log(`Route API credit: ${error.skipReason}; retrying through the ${GATEWAY_NAME}`);
     try {
-      const timeoutMs = Math.min(ATTEMPT_TIMEOUT_MS, Math.max(0, deadline - now()));
-      return await attemptOn({ route: 'gateway', config, attempt, timeoutMs });
+      return await attemptOn({ route: 'gateway', config, attempt, timeoutMs: timeLeft({ deadline, now }) });
     } catch (gatewayError) {
-      if (!gatewayError.skipReason) throw gatewayError;
-      throw joinedSkip({
-        reason: `${error.skipReason}; ${gatewayJoinReason(gatewayError.skipReason)}`,
-        cause: gatewayError,
+      if (!gatewayError.skipReason) throw onRoute({ error: gatewayError, route: 'gateway' });
+      throw onRoute({
+        error: joinedSkip({
+          reason: `${error.skipReason}; ${gatewayJoinReason(gatewayError.skipReason)}`,
+          cause: gatewayError,
+        }),
+        route: 'gateway',
       });
     }
   }

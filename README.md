@@ -14,6 +14,7 @@ comments and a short summary. It is in daily use in three repositories.
   branch, so a pull request cannot rewrite the rules that judge it.
 - **Costs cents, with a hard cap.** About $0.10 to $0.50 per review on Claude Sonnet 5.5, usually $0.30 to $0.50
   (measured over seven real reviews). Each run stops at `max-budget-usd` (default $2).
+  A large pull request can be reviewed in parts on demand (`review-mode: chunked`), at about $0.40 per 150 KB part.
 - **Never breaks your checks.** Out of credit, rate limited or timed out: it posts "review skipped" and exits green.
 - **Fallback:** when the Anthropic API credit or usage limit runs out, the review retries once through
   [Vercel AI Gateway](https://vercel.com/ai-gateway) and says which route it took.
@@ -92,7 +93,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: write
-    uses: kamilszczepanik/claude-pr-reviewer/.github/workflows/review.yml@9a9f06675ac799e0ddce4d160899d15a51a8f8c0 # v1.5.0
+    uses: kamilszczepanik/claude-pr-reviewer/.github/workflows/review.yml@39d3feeacbc5522102aad6c0b1554ed4f94a6227 # v1.6.0
     with:
       pr-number: ${{ inputs.pr-number }}
     secrets:
@@ -131,14 +132,15 @@ If your organization allows only selected actions, add `kamilszczepanik/claude-p
 
 All inputs of the reusable workflow (`workflow_call`) are optional:
 
-| Input            | Type   | Default                       | Meaning                                                             |
-| ---------------- | ------ | ----------------------------- | ------------------------------------------------------------------- |
-| `model`          | string | `claude-sonnet-5-5`           | Claude model id                                                     |
-| `max-comments`   | number | 15                            | maximum inline comments; the rest are counted in the summary        |
-| `max-diff-bytes` | number | 150000                        | diff size sent to the model, cut at file boundaries, smallest first |
-| `max-budget-usd` | number | 2                             | hard cost cap of one review; at the cap the run stops               |
-| `pr-number`      | string | empty                         | pull request number for a manual rerun; digits only                 |
-| `gateway-model`  | string | `anthropic/claude-sonnet-5.5` | model id on the AI Gateway route                                    |
+| Input            | Type   | Default                       | Meaning                                                                                                                                           |
+| ---------------- | ------ | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `model`          | string | `claude-sonnet-5-5`           | Claude model id                                                                                                                                   |
+| `max-comments`   | number | 15                            | maximum inline comments; the rest are counted in the summary                                                                                      |
+| `max-diff-bytes` | number | 150000                        | diff size sent to the model, cut at file boundaries, smallest first                                                                               |
+| `review-mode`    | string | `single`                      | `single` reviews one diff cut at `max-diff-bytes`; `chunked` reviews the whole diff in parts of at most `max-diff-bytes`                          |
+| `max-budget-usd` | number | 2                             | hard cost cap of one review, all parts together in chunked mode; at the cap the run stops                                                         |
+| `pr-number`      | string | empty                         | pull request number for a manual rerun; digits only                                                                                               |
+| `gateway-model`  | string | `anthropic/claude-sonnet-5.5` | model id on the AI Gateway route                                                                                                                  |
 
 Secrets: `ANTHROPIC_API_KEY` and `AI_GATEWAY_API_KEY`, both optional, passed explicitly (not `secrets: inherit`).
 With neither, the review is skipped with a comment and no red check. At the `max-budget-usd` cap the run posts
@@ -154,8 +156,8 @@ each run.
   judge it. The review is in English, or in Polish when that rubric is mostly Polish.
 - The Agent SDK runs with `Read`, `Grep` and `Glob` only, no settings from disk, a turn, time and budget limit, and a
   hook that rejects any path outside the repository. The result is JSON validated against a schema.
-- Before publishing, secrets and anything shaped like a key or token are redacted, `@mentions` are disarmed, images
-  and HTML are removed, and comments outside the diff are dropped.
+- Before publishing, secrets and anything shaped like a key or token are redacted, plain `@user` mentions are
+  disarmed, inline images are removed, `<` is escaped, and comments outside the diff are dropped.
 - Expected failures (exhausted credit, rate limits, rejected key, outage, timeout, budget) post a "review skipped"
   comment and exit 0, so they never leave a red check.
 
@@ -167,6 +169,7 @@ behind the pin must not change without a visible change in your workflow. Add th
 
 | Version  | SHA                                        |
 | -------- | ------------------------------------------ |
+| `v1.6.0` | `39d3feeacbc5522102aad6c0b1554ed4f94a6227` |
 | `v1.5.0` | `9a9f06675ac799e0ddce4d160899d15a51a8f8c0` |
 | `v1.4.1` | `2d24e5d68433b0e014ee1c7ade9207acb8bc587e` |
 | `v1.4.0` | `1313a005734da1b79cea63a5001594c74efb94d7` |
@@ -183,6 +186,55 @@ gh workflow run claude-review.yml --repo <owner>/<repo> -f pr-number=<n>
 ```
 
 Each run is a new paid review. `workflow_dispatch` works only once the caller workflow is on the default branch.
+
+## Large pull requests
+
+A pull request over `max-diff-bytes` is cut at that size by default, and the review lists the files it did not cover.
+With `review-mode: chunked` the whole diff is reviewed instead:
+
+- The diff is split by directory into parts of at most `max-diff-bytes`, and a part is never split inside a directory
+  that fits. A file larger than `max-diff-bytes` is in no part and is listed as skipped, with the reason.
+- The parts are reviewed one after another with the same prompt, and the result is one review: comments from all
+  parts (at most `max-comments` in total, most serious first), a list of the parts, the parts not reviewed with the
+  reason, and the files larger than `max-diff-bytes`.
+- Each part costs about $0.40 for 150 KB. The review shows the cost of each part and the total, and the job log has
+  one line per part and a total line.
+- `max-budget-usd` covers the whole review. At the cap the review publishes what it reviewed and lists the rest as
+  not reviewed: budget. A part whose cost is unknown uses up the remaining budget and stops the run in the same way.
+- A part that fails locally (invalid model output, time limit) is listed as not reviewed with its reason, and the
+  check fails after the partial review is published. When no part was reviewed, the "review skipped" comment names
+  the reason and the check still fails.
+- Everything the review publishes goes through one sanitizer, in `single` mode too. It guarantees three things
+  everywhere, code spans and code blocks included: inline images are replaced by a placeholder, `<` is escaped and
+  plain `@user` mentions are neutralized. Other Markdown, such as links, is not guaranteed to be neutralized.
+- A diff that fits in one part is reviewed exactly as in `single` mode.
+
+Turn `chunked` on by hand only, for example as a `workflow_dispatch` input of your caller workflow:
+
+```yaml
+  workflow_dispatch:
+    inputs:
+      pr-number:
+        description: PR number to review again
+        required: true
+        type: string
+      review-mode:
+        description: single or chunked
+        type: choice
+        options: [single, chunked]
+        default: single
+```
+
+```yaml
+    with:
+      pr-number: ${{ inputs.pr-number }}
+      review-mode: ${{ inputs.review-mode || 'single' }}
+      max-budget-usd: ${{ inputs.review-mode == 'chunked' && 6 || 2 }}
+```
+
+```sh
+gh workflow run claude-review.yml --repo <owner>/<repo> -f pr-number=<n> -f review-mode=chunked
+```
 
 ## Security
 

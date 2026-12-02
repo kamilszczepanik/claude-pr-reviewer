@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
+import { buildChunkedReviewBody, buildChunkedShortBody } from '../scripts/lib/chunked-body.mjs';
+import { MESSAGES } from '../scripts/lib/messages.mjs';
+import { sanitizeMarkdown } from '../scripts/lib/sanitize.mjs';
 import {
   buildReviewBody,
   buildShortBody,
@@ -121,5 +124,143 @@ describe('review body', () => {
     assert.ok(body.includes('@\u200Bkamil'));
     assert.ok(!body.includes('`src/'));
     assert.ok(!fallbackBody({ path: 'src/`a.ts', body: 'x `<img src=y>`' }).includes('<img'));
+  });
+});
+
+describe('chunked review body', () => {
+  const chunkedInput = (language) => ({
+    parts: [
+      {
+        index: 1,
+        directories: ['', 'scripts/lib'],
+        fileCount: 3,
+        summary: language === 'en' ? 'No issues. First.' : 'Bez uwag. Pierwsza.',
+        costUsd: 0.41,
+      },
+      {
+        index: 2,
+        directories: ['a', 'b', 'c', 'd'],
+        fileCount: 12,
+        summary: language === 'en' ? 'Second.' : 'Druga.',
+        costUsd: null,
+      },
+      {
+        index: 3,
+        directories: ['test'],
+        fileCount: 2,
+        reason: MESSAGES[language].budgetReason('6.00 USD'),
+        costUsd: null,
+      },
+    ],
+    tooLarge: [{ path: 'data/big.json', bytes: 200_000 }],
+    droppedOverCap: 2,
+    routes: ['api', 'gateway'],
+    model: 'm',
+    turns: 7,
+    tokens: { input: 4, output: 5, cacheRead: 1, cacheWrite: 2 },
+    totalCostUsd: 0.41,
+    costComplete: false,
+    language,
+  });
+  const expectedTexts = {
+    en: {
+      heading: '**Reviewed in parts:** 2 of 3 parts checked, cost at least 0.41 USD.',
+      parts: [
+        '**Part 1** ("/", "scripts/lib", files: 3): No issues. First.',
+        '**Part 2** ("a", "b", "c", …, files: 12): Second.',
+      ],
+      short:
+        '**Not reviewed:** parts: 1.\n**Skipped files:** files larger than max-diff-bytes, not reviewed: 1.',
+      rest: [
+        '**Not reviewed:**\n- Part 3 ("test", files: 2): budget of 6.00 USD reached',
+        '**Skipped files:** files larger than max-diff-bytes, not reviewed: 1 ("data/big.json").',
+        'Comments dropped over the limit: 2.',
+        'Cost per part: 1: 0.41 USD · 2: cost unknown',
+      ],
+      footer:
+        '<sub>Claude review · route: API credit + AI gateway · model m · turns 7 · input tokens 4, output 5</sub>',
+    },
+    pl: {
+      heading: '**Przegląd w częściach:** sprawdzone 2 z 3 części, koszt co najmniej 0.41 USD.',
+      parts: [
+        '**Część 1** ("/", "scripts/lib", plików: 3): Bez uwag. Pierwsza.',
+        '**Część 2** ("a", "b", "c", …, plików: 12): Druga.',
+      ],
+      short: '**Nie sprawdzone:** części: 1.\n**Pominięte pliki:** pliki większe niż max-diff-bytes, nie sprawdzone: 1.',
+      rest: [
+        '**Nie sprawdzone:**\n- Część 3 ("test", plików: 2): osiągnięty budżet 6.00 USD',
+        '**Pominięte pliki:** pliki większe niż max-diff-bytes, nie sprawdzone: 1 ("data/big.json").',
+        'Pominięte uwagi ponad limit: 2.',
+        'Koszt części: 1: 0.41 USD · 2: koszt nieznany',
+      ],
+      footer:
+        '<sub>Przegląd Claude · trasa: kredyt API + bramka AI · model m · tury 7 · tokeny wejścia 4, wyjścia 5</sub>',
+    },
+  };
+  for (const [language, texts] of Object.entries(expectedTexts)) {
+    it(`writes the parts, the parts not reviewed, the skipped files and the costs in ${language}`, () => {
+      const input = chunkedInput(language);
+      assert.equal(
+        buildChunkedReviewBody(input),
+        [texts.heading, ...texts.parts, ...texts.rest, texts.footer].join('\n\n'),
+      );
+      assert.equal(
+        buildChunkedShortBody(input),
+        [texts.heading, texts.short, ...texts.parts, texts.footer].join('\n\n'),
+      );
+    });
+  }
+
+  it('stays under the GitHub body limit with 60 parts and escapes hostile paths', () => {
+    const path = (n) => `src/\`\`\`p${n}\`<img src=x>[a](b)@kamil${n}`;
+    const { summary } = cleanReview({
+      review: { summary: '@kamil <img src=x> '.repeat(400), comments: [] },
+      secrets: [],
+    });
+    const span = (length) => `\`<details>${'y'.repeat(length)}\``;
+    const parts = Array.from({ length: 60 }, (_, offset) => ({
+      index: offset + 1,
+      directories: [0, 100, 200, 300].map((shift) => path(offset + shift)),
+      fileCount: 9,
+      ...(offset < 50
+        ? { summary: offset % 2 === 0 ? span(2_900) : summary, costUsd: 0.5 }
+        : { reason: MESSAGES.en.deadlineReason, costUsd: null }),
+    }));
+    const input = {
+      parts,
+      tooLarge: Array.from({ length: 200 }, (_, offset) => ({ path: path(offset), bytes: 200_000 })),
+      droppedOverCap: 0,
+      fallbackComments: [
+        { path: 'a.ts', line: 21, severity: 'high', body: 'see ```' },
+        { path: 'a.ts', line: 22, severity: 'high', body: '```![i](https://e.test/p.png)```' },
+        ...Array.from({ length: 20 }, (_, line) => ({
+          path: 'a.ts',
+          line: line + 1,
+          severity: 'high',
+          body: span(3_000),
+        })),
+      ],
+      routes: ['api'],
+      model: 'm',
+      turns: 600,
+      tokens: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 },
+      totalCostUsd: 25,
+      costComplete: false,
+    };
+    const body = buildChunkedReviewBody(input);
+    for (const text of [body, buildChunkedShortBody(input)]) {
+      assert.equal(text.match(/&lt;details/g)?.length ?? 0, text.match(/`&lt;details>y+`/g)?.length ?? 0);
+      assert.ok(!text.includes('<details'));
+    }
+    assert.ok(body.length < GITHUB_BODY_LIMIT);
+    assert.ok(body.includes('("src/\\`\\`\\`p0\\`&lt;img src=x>&#91;a&#93;(b)@​kamil0"'));
+    const content = body.slice(0, body.lastIndexOf('\n\n'));
+    assert.equal(sanitizeMarkdown({ text: content }), content);
+    assert.ok(body.includes('22 (high): ```(image removed)```'));
+    assert.ok(!body.includes('<img'));
+    assert.doesNotMatch(body, /@(?!​)/);
+    assert.ok(body.includes('**Not reviewed:**\n- Part 51'));
+    assert.ok(body.includes('**Skipped files:** files larger than max-diff-bytes, not reviewed: 200 ('));
+    assert.ok(buildChunkedShortBody(input).includes('**Not reviewed:** parts: 10.\n**Skipped files:**'));
   });
 });

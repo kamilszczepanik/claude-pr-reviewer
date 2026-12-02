@@ -9,25 +9,58 @@ describe('reviewOutcome', () => {
   const outcomeOf = (input) => {
     try {
       return { returned: reviewOutcome({ ...input, secrets: [REPO_SECRET] }) };
-    } catch ({ message, skipReason, failsCheck, skipDetail }) {
-      return { thrown: { message, skipReason, failsCheck, skipDetail } };
+    } catch ({ message, skipReason, failsCheck, skipDetail, costUsd, tokens, partLocal }) {
+      return { thrown: { message, skipReason, failsCheck, skipDetail, costUsd, tokens, partLocal } };
     }
   };
-  const skipped = (reason) => ({ message: reason, skipReason: reason, failsCheck: undefined, skipDetail: undefined });
+  const NO_TOKENS = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+  const USAGE = {
+    'claude-sonnet-5-5': {
+      inputTokens: 10,
+      outputTokens: 20,
+      cacheReadInputTokens: 300,
+      cacheCreationInputTokens: 4000,
+    },
+    'claude-haiku-5-5': { inputTokens: 1, outputTokens: 2, cacheReadInputTokens: 30, cacheCreationInputTokens: 400 },
+  };
+  const USAGE_TOKENS = { input: 4741, output: 22, cacheRead: 330, cacheWrite: 4400 };
+  const unpriced = { costUsd: 0, tokens: NO_TOKENS, partLocal: undefined };
+  const skipped = (reason, extra = unpriced) => ({
+    message: reason,
+    skipReason: reason,
+    failsCheck: undefined,
+    skipDetail: undefined,
+    ...extra,
+  });
   const cases = [
     {
       label: 'the turn limit',
-      input: { result: { subtype: 'error_max_turns', is_error: true, errors: [] }, maxBudgetUsd: 2, guardDenials: 0 },
-      outcome: { thrown: skipped('turn limit of 20 exhausted') },
+      input: {
+        result: {
+          subtype: 'error_max_turns',
+          is_error: true,
+          errors: [],
+          num_turns: 20,
+          modelUsage: USAGE,
+          total_cost_usd: 0.42,
+        },
+        maxBudgetUsd: 2,
+        guardDenials: 0,
+      },
+      outcome: {
+        thrown: skipped('turn limit of 20 exhausted', { costUsd: 0.42, tokens: USAGE_TOKENS, partLocal: true }),
+      },
     },
     {
       label: 'the budget',
       input: {
-        result: { subtype: 'error_max_budget_usd', is_error: true, errors: [] },
+        result: { subtype: 'error_max_budget_usd', is_error: true, errors: [], total_cost_usd: 2.03 },
         maxBudgetUsd: 2,
         guardDenials: 0,
       },
-      outcome: { thrown: skipped('budget of 2 USD exceeded') },
+      outcome: {
+        thrown: skipped('budget of 2 USD exceeded', { costUsd: 2.03, tokens: NO_TOKENS, partLocal: undefined }),
+      },
     },
     {
       label: 'an unexplained API rejection',
@@ -47,6 +80,7 @@ describe('reviewOutcome', () => {
           skipReason: 'Anthropic API rejected the request (400)',
           failsCheck: true,
           skipDetail: 'API Error: 400 prompt is too long',
+          ...unpriced,
         },
       },
     },
@@ -64,6 +98,7 @@ describe('reviewOutcome', () => {
           skipReason: 'AI gateway key budget exhausted',
           failsCheck: false,
           skipDetail: 'quota_for_entity_exceeded',
+          ...unpriced,
         },
       },
     },
@@ -80,6 +115,7 @@ describe('reviewOutcome', () => {
           skipReason: undefined,
           failsCheck: undefined,
           skipDetail: undefined,
+          ...unpriced,
         },
       },
     },
@@ -96,6 +132,33 @@ describe('reviewOutcome', () => {
           skipReason: undefined,
           failsCheck: undefined,
           skipDetail: undefined,
+          ...unpriced,
+        },
+      },
+    },
+    {
+      label: 'a rejected model answer',
+      input: {
+        result: {
+          subtype: 'success',
+          is_error: false,
+          structured_output: { summary: '' },
+          num_turns: 4,
+          modelUsage: USAGE,
+          total_cost_usd: 0.31,
+        },
+        maxBudgetUsd: 2,
+        guardDenials: 0,
+      },
+      outcome: {
+        thrown: {
+          message: 'Model output rejected: does not match the schema (2 errors)',
+          skipReason: undefined,
+          failsCheck: undefined,
+          skipDetail: undefined,
+          costUsd: 0.31,
+          tokens: USAGE_TOKENS,
+          partLocal: true,
         },
       },
     },
@@ -118,7 +181,7 @@ describe('reviewOutcome', () => {
         returned: {
           review: { summary: 'ok', comments: [] },
           turns: 3,
-          tokens: { input: 0, output: 0 },
+          tokens: NO_TOKENS,
           costUsd: 0.1,
           denials: 1,
         },
