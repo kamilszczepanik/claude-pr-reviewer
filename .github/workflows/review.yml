@@ -16,6 +16,10 @@ on:
         description: Hard cost cap of one review in USD; the run is skipped, not failed, when it is reached
         type: number
         default: 2
+      review-mode:
+        description: single reviews one diff cut at max-diff-bytes; chunked reviews the whole diff in parts within max-budget-usd
+        type: string
+        default: single
       pr-number:
         description: Pull request number for a manual rerun from workflow_dispatch
         type: string
@@ -42,7 +46,7 @@ jobs:
       github.event_name != 'pull_request' ||
       (github.event.pull_request.draft == false && github.event.pull_request.user.type != 'Bot')
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 45
     concurrency:
       group: claude-review-${{ github.repository }}-${{ github.event.pull_request.number || inputs.pr-number }}
       cancel-in-progress: false
@@ -93,6 +97,7 @@ jobs:
           max-comments: ${{ inputs.max-comments }}
           max-diff-bytes: ${{ inputs.max-diff-bytes }}
           max-budget-usd: ${{ inputs.max-budget-usd }}
+          review-mode: ${{ inputs.review-mode }}
           pr-number: ${{ steps.pr.outputs.number }}
           head-sha: ${{ steps.pr.outputs.head-sha }}
           repo-dir: ${{ github.workspace }}
