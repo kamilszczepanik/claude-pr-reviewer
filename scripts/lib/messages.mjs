@@ -13,6 +13,18 @@ export const MESSAGES = {
     truncationMark: '… (truncated)',
     imagePlaceholder: '(image removed)',
     redacted: '[redacted]',
+    chunkedHeading: ({ reviewed, total, cost }) =>
+      `**Reviewed in parts:** ${reviewed} of ${total} parts checked, cost ${cost}.`,
+    partLine: ({ index, dirs, files, summary }) => `**Part ${index}** (${dirs}, ${files} files): ${summary}`,
+    notReviewedHeading: '**Not reviewed:**',
+    notReviewedLine: ({ index, dirs, files, reason }) => `- Part ${index} (${dirs}, ${files} files): ${reason}`,
+    tooLargeNote: (count) =>
+      `**Skipped files:** ${count} files are larger than max-diff-bytes and were not reviewed`,
+    partCosts: (list) => `Cost per part: ${list}`,
+    costUnknown: 'cost unknown',
+    costAtLeast: (cost) => `at least ${cost}`,
+    budgetReason: (cost) => `budget of ${cost} reached`,
+    deadlineReason: 'time limit of the review reached',
   },
   pl: {
     severities: { critical: 'krytyczna', high: 'wysoka', medium: 'średnia', low: 'niska' },
@@ -28,5 +40,17 @@ export const MESSAGES = {
     truncationMark: '… (ucięte)',
     imagePlaceholder: '(obraz usunięty)',
     redacted: '[ukryte]',
+    chunkedHeading: ({ reviewed, total, cost }) =>
+      `**Przegląd w częściach:** sprawdzone ${reviewed} z ${total} części, koszt ${cost}.`,
+    partLine: ({ index, dirs, files, summary }) => `**Część ${index}** (${dirs}, plików: ${files}): ${summary}`,
+    notReviewedHeading: '**Nie sprawdzone:**',
+    notReviewedLine: ({ index, dirs, files, reason }) => `- Część ${index} (${dirs}, plików: ${files}): ${reason}`,
+    tooLargeNote: (count) =>
+      `**Pominięte pliki:** ${count} plików jest większych niż max-diff-bytes i nie zostały sprawdzone`,
+    partCosts: (list) => `Koszt części: ${list}`,
+    costUnknown: 'koszt nieznany',
+    costAtLeast: (cost) => `co najmniej ${cost}`,
+    budgetReason: (cost) => `osiągnięty budżet ${cost}`,
+    deadlineReason: 'minął limit czasu przeglądu',
   },
 };

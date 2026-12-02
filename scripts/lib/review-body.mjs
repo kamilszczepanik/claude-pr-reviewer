@@ -26,9 +26,13 @@ export const toInlineComment = ({ path, line, severity, body, language = 'en' })
   };
 };
 
-const statusLine = ({ route, model, turns, tokens, language }) => {
+export const statusLine = ({ route, model, turns, tokens, language }) => {
   const messages = MESSAGES[language];
-  return `<sub>${messages.footer({ route: messages.routes[route], model, turns, tokens })}</sub>`;
+  const routeName = [route]
+    .flat()
+    .map((key) => messages.routes[key])
+    .join(' + ');
+  return `<sub>${messages.footer({ route: routeName, model, turns, tokens })}</sub>`;
 };
 
 const omittedFilesNote = ({ omittedFiles, language }) =>
