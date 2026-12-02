@@ -37,6 +37,7 @@ const exhausted = Object.assign(skipError('Anthropic API credit exhausted; AI ga
 });
 
 const budget = { kind: 'budget', text: 'budget of 1.75 USD reached' };
+const budgetOf4 = { kind: 'budget', text: 'budget of 4.00 USD reached' };
 const deadline = { kind: 'deadline', text: 'time limit of the review reached' };
 
 describe('runParts', () => {
@@ -84,21 +85,57 @@ describe('runParts', () => {
       failsCheck: false,
     },
     {
-      label: 'marks a timed out part and a rejected answer and goes on',
+      label: 'marks a rejected answer of known cost, goes on and fails the check',
       count: 3,
       maxBudgetUsd: 4,
-      script: [{ error: timedOut() }, { error: rejectedOutput() }, { outcome: done({ costUsd: 0.5 }) }],
+      script: [
+        { error: rejectedOutput() },
+        { outcome: done({ costUsd: 0.5 }) },
+        { outcome: done({ costUsd: 0.25 }) },
+      ],
       calls: [
         { index: 1, route: 'api', maxBudgetUsd: 4 },
-        { index: 2, route: 'api', maxBudgetUsd: 4 },
-        { index: 3, route: 'api', maxBudgetUsd: 3.75 },
+        { index: 2, route: 'api', maxBudgetUsd: 3.75 },
+        { index: 3, route: 'api', maxBudgetUsd: 3.25 },
       ],
       results: [
-        { index: 1, reviewed: false, reason: { kind: 'error', text: 'timed out after 15 min' }, costUsd: null },
-        { index: 2, reviewed: false, reason: { kind: 'error', text: 'model output rejected' }, costUsd: 0.25 },
-        { index: 3, reviewed: true, reason: null, costUsd: 0.5 },
+        { index: 1, reviewed: false, reason: { kind: 'error', text: 'model output rejected' }, costUsd: 0.25 },
+        { index: 2, reviewed: true, reason: null, costUsd: 0.5 },
+        { index: 3, reviewed: true, reason: null, costUsd: 0.25 },
       ],
-      spent: 0.75,
+      spent: 1,
+      costComplete: true,
+      failsCheck: true,
+    },
+    {
+      label: 'charges a timed out part of unknown cost at its whole allowance and starts no more parts',
+      count: 3,
+      maxBudgetUsd: 4,
+      script: [{ outcome: done({ costUsd: 0.5 }) }, { error: timedOut() }],
+      calls: [
+        { index: 1, route: 'api', maxBudgetUsd: 4 },
+        { index: 2, route: 'api', maxBudgetUsd: 3.5 },
+      ],
+      results: [
+        { index: 1, reviewed: true, reason: null, costUsd: 0.5 },
+        { index: 2, reviewed: false, reason: { kind: 'error', text: 'timed out after 15 min' }, costUsd: null },
+        { index: 3, reviewed: false, reason: budgetOf4, costUsd: null },
+      ],
+      spent: 0.5,
+      costComplete: false,
+      failsCheck: true,
+    },
+    {
+      label: 'stops after a reviewed part of unknown cost',
+      count: 2,
+      maxBudgetUsd: 4,
+      script: [{ outcome: done({ costUsd: 0 }) }],
+      calls: [{ index: 1, route: 'api', maxBudgetUsd: 4 }],
+      results: [
+        { index: 1, reviewed: true, reason: null, costUsd: null },
+        { index: 2, reviewed: false, reason: budgetOf4, costUsd: null },
+      ],
+      spent: 0,
       costComplete: false,
       failsCheck: false,
     },
@@ -250,6 +287,16 @@ describe('reviewInParts', () => {
         '- Part 2 ("b", 1 files): Anthropic API rejected the request (400)\n- Part 3 ("c", 1 files): Anthropic API rejected the request (400)',
       result:
         'Result: 2 comments, publish variant 0, outside the diff 0, outside the part 0, parts reviewed 1/3, cost at least 0.50 USD, tool denials 0',
+      exitCode: 1,
+    },
+    {
+      label: 'publishes the other parts around a rejected answer and fails the check',
+      script: [{ outcome: firstPart }, { error: rejectedOutput() }, { outcome: done({ costUsd: 0.75 }) }],
+      calls: 3,
+      published: ['a/x.ts:1', 'a/x.ts:2'],
+      notReviewed: '- Part 2 ("b", 1 files): model output rejected',
+      result:
+        'Result: 2 comments, publish variant 0, outside the diff 0, outside the part 0, parts reviewed 2/3, cost 1.50 USD, tool denials 0',
       exitCode: 1,
     },
   ];

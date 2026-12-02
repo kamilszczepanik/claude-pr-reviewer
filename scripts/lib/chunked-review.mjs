@@ -16,9 +16,9 @@ const knownCost = (value) => (typeof value === 'number' && value > 0 ? value : n
 
 const isLocalError = (error) => error?.partLocal === true || error?.name === 'InvalidReviewOutput';
 
-const gateBefore = ({ isFirst, remaining, maxKnownPartCost, maxBudgetUsd, deadlineAt, now }) => {
+const gateBefore = ({ isFirst, remaining, maxKnownPartCost, costComplete, maxBudgetUsd, deadlineAt, now }) => {
   if (now() >= deadlineAt) return { kind: 'deadline', text: MESSAGES.en.deadlineReason };
-  if (remaining <= 0 || (!isFirst && remaining < maxKnownPartCost)) {
+  if (!costComplete || remaining <= 0 || (!isFirst && remaining < maxKnownPartCost)) {
     return { kind: 'budget', text: MESSAGES.en.budgetReason(usd(maxBudgetUsd)) };
   }
   return null;
@@ -36,6 +36,7 @@ export const runParts = async ({
   const results = [];
   let route = startRoute;
   let spent = 0;
+  let charged = 0;
   let maxKnownPartCost = 0;
   let costComplete = true;
   let failsCheck = false;
@@ -47,19 +48,29 @@ export const runParts = async ({
     results.push(result);
     onResult(result);
   };
-  const charge = (value) => {
+  const charge = ({ value, allowance }) => {
     const cost = knownCost(value);
     if (cost === null) {
       costComplete = false;
+      charged += allowance;
       return null;
     }
     spent += cost;
+    charged += cost;
     maxKnownPartCost = Math.max(maxKnownPartCost, cost);
     return cost;
   };
   for (const [position, part] of parts.entries()) {
-    const remaining = maxBudgetUsd - spent;
-    stop ??= gateBefore({ isFirst: position === 0, remaining, maxKnownPartCost, maxBudgetUsd, deadlineAt, now });
+    const remaining = maxBudgetUsd - charged;
+    stop ??= gateBefore({
+      isFirst: position === 0,
+      remaining,
+      maxKnownPartCost,
+      costComplete,
+      maxBudgetUsd,
+      deadlineAt,
+      now,
+    });
     if (stop) {
       record({ part, reason: stop });
       continue;
@@ -67,16 +78,17 @@ export const runParts = async ({
     try {
       const outcome = await reviewPart({ part, route, maxBudgetUsd: remaining });
       route = outcome.route;
-      record({ part, outcome, costUsd: charge(outcome.costUsd) });
+      record({ part, outcome, costUsd: charge({ value: outcome.costUsd, allowance: remaining }) });
     } catch (error) {
-      const costUsd = charge(error?.costUsd);
+      const costUsd = charge({ value: error?.costUsd, allowance: remaining });
       if (isLocalError(error)) {
         firstLocalError ??= error;
+        failsCheck = true;
         record({ part, reason: { kind: 'error', text: error.skipReason ?? 'model output rejected' }, costUsd });
         continue;
       }
       stop = { kind: 'error', text: error?.skipReason ?? 'review failed' };
-      failsCheck = error?.skipReason ? error.failsCheck === true : true;
+      failsCheck ||= error?.skipReason ? error.failsCheck === true : true;
       stopError = error;
       record({ part, reason: stop, costUsd });
     }
