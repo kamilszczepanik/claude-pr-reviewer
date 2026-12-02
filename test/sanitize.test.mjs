@@ -32,6 +32,13 @@ describe('sanitizeMarkdown', () => {
     },
     { label: 'an html comment', text: '<!-- ukryte --> tekst', expected: '&lt;!-- ukryte --> tekst' },
     { label: 'a comparison', text: 'gdy a < b', expected: 'gdy a < b' },
+    {
+      label: 'html after a backtick run that no run of the same length closes',
+      text: '"src/```<img src=x>`"',
+      expected: '"src/```&lt;img src=x>`"',
+    },
+    { label: 'html after an escaped backtick', text: 'c\\``<img src=z>``', expected: 'c\\``&lt;img src=z>``' },
+    { label: 'a mention after a lone backtick', text: 'd`@kamil', expected: `d\`@${ZWSP}kamil` },
     { label: 'a disguised link', text: '[kliknij](https://evil.test)', expected: 'kliknij (https://evil.test)' },
     {
       label: 'a fenced code block',

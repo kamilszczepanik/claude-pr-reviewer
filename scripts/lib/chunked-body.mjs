@@ -1,6 +1,6 @@
 import { MESSAGES } from './messages.mjs';
 import { statusLine } from './review-body.mjs';
-import { capLength, sanitizeMarkdown } from './sanitize.mjs';
+import { capLength, quotedLiteral, sanitizeMarkdown } from './sanitize.mjs';
 
 const MAX_BODY_CHARS = 60_000;
 const MAX_PART_LINES_CHARS = 30_000;
@@ -15,7 +15,7 @@ const hasCost = (costUsd) => typeof costUsd === 'number' && costUsd > 0;
 const directoriesText = (directories) => {
   const listed = directories
     .slice(0, MAX_LISTED_DIRECTORIES)
-    .map((directory) => JSON.stringify(directory === '' ? '/' : directory));
+    .map((directory) => quotedLiteral(directory === '' ? '/' : directory));
   return [...listed, directories.length > MAX_LISTED_DIRECTORIES ? '…' : ''].filter(Boolean).join(', ');
 };
 
@@ -30,9 +30,11 @@ const heading = ({ parts, totalCostUsd, costComplete, messages }) =>
 
 const partLines = ({ parts, language }) =>
   parts.filter(isReviewed).map(({ index, directories, fileCount, summary }) =>
-    sanitizeMarkdown({
-      text: MESSAGES[language].partLine({ index, dirs: directoriesText(directories), files: fileCount, summary }),
-      language,
+    MESSAGES[language].partLine({
+      index,
+      dirs: directoriesText(directories),
+      files: fileCount,
+      summary: sanitizeMarkdown({ text: summary, language }),
     }),
   );
 
@@ -41,9 +43,11 @@ const notReviewedBlock = ({ parts, language }) => {
   const lines = parts
     .filter((part) => !isReviewed(part))
     .map(({ index, directories, fileCount, reason }) =>
-      sanitizeMarkdown({
-        text: messages.notReviewedLine({ index, dirs: directoriesText(directories), files: fileCount, reason }),
-        language,
+      messages.notReviewedLine({
+        index,
+        dirs: directoriesText(directories),
+        files: fileCount,
+        reason: sanitizeMarkdown({ text: reason, language }),
       }),
     );
   return lines.length > 0 ? [messages.notReviewedHeading, ...lines].join('\n') : '';
@@ -52,10 +56,7 @@ const notReviewedBlock = ({ parts, language }) => {
 const tooLargeNote = ({ tooLarge, language }) =>
   tooLarge.length > 0
     ? capLength({
-        text: sanitizeMarkdown({
-          text: `${MESSAGES[language].tooLargeNote(tooLarge.length)}: ${tooLarge.map(({ path }) => JSON.stringify(path)).join(', ')}.`,
-          language,
-        }),
+        text: `${MESSAGES[language].tooLargeNote(tooLarge.length)}: ${tooLarge.map(({ path }) => quotedLiteral(path)).join(', ')}.`,
         maxChars: MAX_TOO_LARGE_NOTE_CHARS,
         language,
       })
@@ -63,11 +64,9 @@ const tooLargeNote = ({ tooLarge, language }) =>
 
 const fallbackList = ({ fallbackComments, language }) =>
   fallbackComments
-    .map(({ path, line, severity, body }) =>
-      sanitizeMarkdown({
-        text: `- ${JSON.stringify(path)}:${line} (${MESSAGES[language].severities[severity]}): ${body}`,
-        language,
-      }),
+    .map(
+      ({ path, line, severity, body }) =>
+        `- ${quotedLiteral(path)}:${line} (${MESSAGES[language].severities[severity]}): ${sanitizeMarkdown({ text: body, language })}`,
     )
     .join('\n');
 

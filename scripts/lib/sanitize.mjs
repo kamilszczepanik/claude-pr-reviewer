@@ -4,13 +4,13 @@ const MIN_SECRET_LENGTH = 8;
 const ZERO_WIDTH_SPACE = '​';
 
 const TOKEN_PATTERNS = [/sk-ant-[A-Za-z0-9_-]{10,}/g, /gh[pousr]_[A-Za-z0-9]{20,}/g, /github_pat_[A-Za-z0-9_]{20,}/g];
-const CODE_SEGMENT = /(```[\s\S]*?```|~~~[\s\S]*?~~~|``[^\n]+?``|`[^`\n]+`)/;
+const CODE_SEGMENT = /~~~[\s\S]*?~~~|(?<![`\\])(`{3,})(?!`)[\s\S]*?(?<!`)\1(?!`)|(?<![`\\])(`{1,2})(?!`)[^\n]*?(?<!`)\2(?!`)/g;
 const INLINE_IMAGE = /!\[[^\]\n]*\]\((?:[^()\n]|\([^()\n]*\))*\)/g;
 const REFERENCE_IMAGE = /!\[[^\]\n]*\]\[[^\]\n]*\]/g;
 const REFERENCE_DEFINITION = /^ {0,3}\[[^\]\n]+\]:[ \t]*\S.*$/gm;
 const INLINE_LINK = /\[([^\]\n]*)\]\(((?:[^()\s]|\([^()\s]*\))+)(?:\s+"[^"\n]*")?\)/g;
 const HTML_OPENING = /<(?=[A-Za-z!/?])/g;
-const MENTION = /(^|[^\w`@/])@([A-Za-z0-9][A-Za-z0-9-]*(?:\/[A-Za-z0-9_.-]+)?)/g;
+const MENTION = /(^|[^\w@/])@([A-Za-z0-9][A-Za-z0-9-]*(?:\/[A-Za-z0-9_.-]+)?)/g;
 
 const secretVariants = (secret) => {
   const base64 = Buffer.from(secret).toString('base64');
@@ -37,15 +37,20 @@ const sanitizeProse = ({ prose, imagePlaceholder }) =>
     .replace(HTML_OPENING, '&lt;')
     .replace(MENTION, `$1@${ZERO_WIDTH_SPACE}$2`);
 
-export const sanitizeMarkdown = ({ text, language = 'en' }) =>
-  text
-    .split(CODE_SEGMENT)
-    .map((segment, index) =>
-      index % 2 === 1
-        ? segment
-        : sanitizeProse({ prose: segment, imagePlaceholder: MESSAGES[language].imagePlaceholder }),
-    )
-    .join('');
+export const sanitizeMarkdown = ({ text, language = 'en' }) => {
+  const clean = (prose) => sanitizeProse({ prose, imagePlaceholder: MESSAGES[language].imagePlaceholder });
+  let sanitized = '';
+  let position = 0;
+  for (const { 0: code, index } of text.matchAll(CODE_SEGMENT)) {
+    sanitized += `${clean(text.slice(position, index))}${code}`;
+    position = index + code.length;
+  }
+  return `${sanitized}${clean(text.slice(position))}`;
+};
+
+const LITERAL_ESCAPES = { '&': '&amp;', '<': '&lt;', '`': '\\`', '[': '\\[', ']': '\\]', '@': `@${ZERO_WIDTH_SPACE}` };
+
+export const quotedLiteral = (text) => JSON.stringify(text).replace(/[&<`[\]@]/g, (char) => LITERAL_ESCAPES[char]);
 
 export const capLength = ({ text, maxChars, language = 'en' }) => {
   const { truncationMark } = MESSAGES[language];

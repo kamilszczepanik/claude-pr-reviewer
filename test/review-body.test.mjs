@@ -205,7 +205,7 @@ describe('chunked review body', () => {
   }
 
   it('stays under the GitHub body limit with 60 parts and escapes hostile paths', () => {
-    const path = (n) => `src/\`p${n}\`<img src=x>@kamil${n}`;
+    const path = (n) => `src/\`\`\`p${n}\`<img src=x>[a](b)@kamil${n}`;
     const { summary } = cleanReview({
       review: { summary: '@kamil <img src=x> '.repeat(400), comments: [] },
       secrets: [],
@@ -228,7 +228,7 @@ describe('chunked review body', () => {
       costComplete: false,
     });
     assert.ok(body.length < GITHUB_BODY_LIMIT);
-    assert.ok(body.includes('("src/`p0`&lt;img src=x>@​kamil0"'));
+    assert.ok(body.includes('("src/\\`\\`\\`p0\\`&lt;img src=x>\\[a\\](b)@​kamil0"'));
     assert.ok(!body.includes('<img'));
     assert.doesNotMatch(body, /@(?!​)/);
     assert.ok(body.includes('**Not reviewed:**\n- Part 51'));
