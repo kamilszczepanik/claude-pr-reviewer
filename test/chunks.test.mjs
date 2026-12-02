@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { splitDiffIntoParts } from '../scripts/lib/chunks.mjs';
+import { mergePartComments, splitDiffIntoParts } from '../scripts/lib/chunks.mjs';
 
 const fileDiff = ({ path, bytes }) => {
   const head = `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n@@ -0,0 +1 @@\n+`;
@@ -98,6 +98,90 @@ describe('splitDiffIntoParts', () => {
       assert.deepEqual(
         [...seen].sort(),
         files.map((file) => file.path).sort(),
+      );
+    });
+  }
+});
+
+const threeLineDiff = (path) =>
+  [`diff --git a/${path} b/${path}`, `--- a/${path}`, `+++ b/${path}`, '@@ -0,0 +1,3 @@', '+a', '+b', '+c', ''].join(
+    '\n',
+  );
+
+const FULL_DIFF = ['a.ts', 'b.ts'].map(threeLineDiff).join('');
+
+const partOf = (...paths) => ({ files: paths.map((path) => ({ path })) });
+
+const comment = (path, line, severity, body = severity) => ({ path, line, severity, body });
+
+describe('mergePartComments', () => {
+  const cases = [
+    {
+      label: 'drops and counts a comment on a file of another part',
+      partResults: [
+        { part: partOf('a.ts'), comments: [comment('a.ts', 1, 'low'), comment('b.ts', 2, 'high')] },
+        { part: partOf('b.ts'), comments: [] },
+      ],
+      maxComments: 10,
+      kept: ['a.ts:1:low:low'],
+      droppedOutsidePart: 1,
+      droppedOutsideDiff: 0,
+      droppedOverCap: 0,
+    },
+    {
+      label: 'merges a path and line from two parts into the most severe comment',
+      partResults: [
+        { part: partOf('a.ts'), comments: [comment('a.ts', 2, 'high', 'one')] },
+        {
+          part: partOf('a.ts', 'b.ts'),
+          comments: [
+            comment('a.ts', 2, 'medium', 'two'),
+            comment('b.ts', 1, 'low'),
+            comment('a.ts', 2, 'high', 'three'),
+          ],
+        },
+      ],
+      maxComments: 10,
+      kept: ['a.ts:2:high:one', 'b.ts:1:low:low'],
+      droppedOutsidePart: 0,
+      droppedOutsideDiff: 0,
+      droppedOverCap: 0,
+    },
+    {
+      label: 'applies one cap across parts, ranked by severity',
+      partResults: [
+        { part: partOf('a.ts'), comments: [comment('a.ts', 1, 'low'), comment('a.ts', 2, 'medium')] },
+        {
+          part: partOf('b.ts'),
+          comments: [
+            comment('b.ts', 1, 'critical'),
+            comment('b.ts', 2, 'high'),
+            comment('b.ts', 3, 'low'),
+            comment('b.ts', 9, 'critical'),
+          ],
+        },
+      ],
+      maxComments: 2,
+      kept: ['b.ts:1:critical:critical', 'b.ts:2:high:high'],
+      droppedOutsidePart: 0,
+      droppedOutsideDiff: 1,
+      droppedOverCap: 3,
+    },
+  ];
+  for (const { label, partResults, maxComments, kept, ...dropped } of cases) {
+    it(label, () => {
+      const result = mergePartComments({ partResults, fullDiff: FULL_DIFF, maxComments });
+      assert.deepEqual(
+        result.comments.map(({ path, line, severity, body }) => `${path}:${line}:${severity}:${body}`),
+        kept,
+      );
+      assert.deepEqual(
+        {
+          droppedOutsidePart: result.droppedOutsidePart,
+          droppedOutsideDiff: result.droppedOutsideDiff,
+          droppedOverCap: result.droppedOverCap,
+        },
+        dropped,
       );
     });
   }

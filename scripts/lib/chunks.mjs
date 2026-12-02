@@ -1,4 +1,5 @@
-import { splitDiffByFile } from './diff.mjs';
+import { rightLinesByPath, splitDiffByFile } from './diff.mjs';
+import { SEVERITIES, selectComments } from './review-result.mjs';
 
 const sumBytes = (items) => items.reduce((total, item) => total + item.bytes, 0);
 
@@ -71,4 +72,29 @@ export const splitDiffIntoParts = ({ diff, maxBytes }) => {
     };
   });
   return { parts, tooLarge };
+};
+
+const severityRank = (severity) => SEVERITIES.indexOf(severity);
+
+export const mergePartComments = ({ partResults, fullDiff, maxComments }) => {
+  const byLocation = new Map();
+  let droppedOutsidePart = 0;
+  for (const { part, comments } of partResults) {
+    const partPaths = new Set(part.files.map((file) => file.path));
+    for (const comment of comments) {
+      if (!partPaths.has(comment.path)) {
+        droppedOutsidePart += 1;
+        continue;
+      }
+      const location = `${comment.path}:${comment.line}`;
+      const existing = byLocation.get(location);
+      if (!existing || severityRank(comment.severity) < severityRank(existing.severity)) {
+        byLocation.set(location, comment);
+      }
+    }
+  }
+  return {
+    ...selectComments({ comments: [...byLocation.values()], validLines: rightLinesByPath(fullDiff), maxComments }),
+    droppedOutsidePart,
+  };
 };
