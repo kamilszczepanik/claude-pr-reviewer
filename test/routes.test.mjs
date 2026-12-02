@@ -87,6 +87,15 @@ describe('runRoutedReview', () => {
       logs: [SWITCH_LOG],
     },
     {
+      label: 'a deadline 5 minutes away cuts the first attempt to 5 minutes',
+      route: 'api',
+      deadlineAt: 5 * MINUTE,
+      outcomes: { api: done },
+      calls: [{ ...API_CALL, timeoutMs: 5 * MINUTE }],
+      returned: { ...done, route: 'api', model: API_MODEL },
+      logs: [],
+    },
+    {
       label: 'API credit without a gateway key',
       route: 'api',
       gatewayKey: null,
@@ -149,7 +158,19 @@ describe('runRoutedReview', () => {
     },
   ];
   for (const row of cases) {
-    const { label, route, gatewayKey = 'vck', apiMinutes = 0, outcomes, calls, returned, thrown, same, logs } = row;
+    const {
+      label,
+      route,
+      gatewayKey = 'vck',
+      apiMinutes = 0,
+      deadlineAt,
+      outcomes,
+      calls,
+      returned,
+      thrown,
+      same,
+      logs,
+    } = row;
     it(`retries once through the gateway only after an exhausted API credit: ${label}`, async () => {
       const seen = [];
       const lines = [];
@@ -162,7 +183,14 @@ describe('runRoutedReview', () => {
         return outcome;
       };
       const config = { model: API_MODEL, gatewayModel: GATEWAY_MODEL, gatewayKey };
-      const run = runRoutedReview({ route, config, attempt, log: (line) => lines.push(line), now: () => clock });
+      const run = runRoutedReview({
+        route,
+        config,
+        attempt,
+        deadlineAt,
+        log: (line) => lines.push(line),
+        now: () => clock,
+      });
       if (returned) assert.deepEqual(await run, returned);
       if (same) await assert.rejects(run, (error) => error === same);
       if (thrown) {
