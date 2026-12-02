@@ -73,9 +73,18 @@ const omittedFilesBlock = (omittedFiles) => {
   return `<omitted_files>\n${asData({ text, maxChars: MAX_OMITTED_FILES_CHARS })}\n</omitted_files>`;
 };
 
-export const buildPrompt = ({ title, description, rubric, diff, omittedFiles, maxComments }) =>
+const isPart = (part) =>
+  Number.isInteger(part?.index) && Number.isInteger(part?.count) && part.index > 0 && part.count > 1;
+
+const partSentence = (part) =>
+  isPart(part)
+    ? `This pull request is reviewed in ${part.count} parts; the diff below is part ${part.index}. The other parts are reviewed separately: comment only on files in this diff, and read other files only for context.`
+    : '';
+
+export const buildPrompt = ({ title, description, rubric, diff, omittedFiles, maxComments, part }) =>
   [
     `Review this pull request. Return at most ${maxComments} comments, the most severe first.`,
+    partSentence(part),
     omittedFiles.length > 0
       ? `The diff below was truncated: the ${omittedFiles.length} files in <omitted_files> were left out of it. Read only the ones most likely to matter, within your turn limit, and say in the summary that the rest of them was not reviewed.`
       : '',
