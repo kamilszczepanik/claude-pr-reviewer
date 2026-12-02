@@ -7,6 +7,7 @@ const DEFAULT_MAX_DIFF_BYTES = 150_000;
 const DEFAULT_MAX_BUDGET_USD = 2;
 
 export const MAX_TURNS = 20;
+export const REVIEW_MODES = ['single', 'chunked'];
 export const MAX_LOG_CHARS = 300;
 
 const positiveInt = (value, fallback) => {
@@ -17,6 +18,12 @@ const positiveInt = (value, fallback) => {
 const positiveNumber = (value, fallback) => {
   const parsed = Number(value);
   return value && Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+};
+
+const reviewModeOf = (value) => {
+  if (!value) return 'single';
+  if (REVIEW_MODES.includes(value)) return value;
+  throw new Error('review-mode must be single or chunked');
 };
 
 const readEvent = async (eventPath) => (eventPath ? JSON.parse(await readFile(eventPath, 'utf8')) : {});
@@ -34,6 +41,7 @@ export const readConfig = async (env) => {
     maxComments: positiveInt(env.MAX_COMMENTS, DEFAULT_MAX_COMMENTS),
     maxDiffBytes: positiveInt(env.MAX_DIFF_BYTES, DEFAULT_MAX_DIFF_BYTES),
     maxBudgetUsd: positiveNumber(env.MAX_BUDGET_USD, DEFAULT_MAX_BUDGET_USD),
+    reviewMode: reviewModeOf(env.REVIEW_MODE),
     repoDir: env.REPO_DIR || process.cwd(),
     githubToken: env.GH_TOKEN,
     apiKey: env.ANTHROPIC_API_KEY || null,
