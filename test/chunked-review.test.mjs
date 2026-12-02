@@ -1,16 +1,17 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { runParts } from '../scripts/lib/chunked-review.mjs';
-import { skipError } from '../scripts/lib/failure.mjs';
+import { reviewInParts, runParts } from '../scripts/lib/chunked-review.mjs';
+import { apiSkipError, skipError } from '../scripts/lib/failure.mjs';
+import { settleReview } from '../scripts/lib/publish.mjs';
 
 const MINUTE = 60_000;
 
 const partsOf = (count) =>
   Array.from({ length: count }, (_, position) => ({ index: position + 1, files: [], bytes: 0, diff: '' }));
 
-const done = ({ costUsd, route = 'api' }) => ({
-  review: { summary: 'ok', comments: [] },
+const done = ({ costUsd, route = 'api', comments = [] }) => ({
+  review: { summary: 'ok', comments },
   turns: 2,
   tokens: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 },
   costUsd,
@@ -191,6 +192,104 @@ describe('runParts', () => {
         { spent, costComplete, failsCheck },
       );
       if (firstError) assert.equal(run.firstError, firstError);
+    });
+  }
+});
+
+describe('reviewInParts', () => {
+  const PATHS = ['a/x.ts', 'b/y.ts', 'c/z.ts'];
+  const fileDiff = (path) =>
+    [`diff --git a/${path} b/${path}`, `--- a/${path}`, `+++ b/${path}`, '@@ -0,0 +1,2 @@', '+a', '+b', ''].join('\n');
+  const comment = ({ path, line, severity }) => ({ path, line, severity, body: `${severity} ${path}` });
+  const config = {
+    prNumber: 7,
+    maxDiffBytes: Buffer.byteLength(fileDiff(PATHS[0])) + 10,
+    maxComments: 2,
+    maxBudgetUsd: 4,
+    model: 'claude-sonnet-5-5',
+    gatewayModel: 'anthropic/claude-sonnet-5.5',
+    gatewayKey: null,
+    repoDir: '/repo',
+  };
+  const firstPart = done({
+    costUsd: 0.5,
+    comments: [
+      comment({ path: 'a/x.ts', line: 1, severity: 'high' }),
+      comment({ path: 'a/x.ts', line: 2, severity: 'low' }),
+    ],
+  });
+  const cases = [
+    {
+      label: 'publishes the merged comments of every part once under one cap',
+      script: [
+        { outcome: firstPart },
+        {
+          outcome: done({
+            costUsd: 0.25,
+            comments: [
+              comment({ path: 'b/y.ts', line: 1, severity: 'critical' }),
+              comment({ path: 'a/x.ts', line: 2, severity: 'medium' }),
+            ],
+          }),
+        },
+        { outcome: done({ costUsd: 0.75 }) },
+      ],
+      calls: 3,
+      published: ['b/y.ts:1', 'a/x.ts:1'],
+      notReviewed: null,
+      result:
+        'Result: 2 comments, publish variant 0, outside the diff 0, outside the part 1, parts reviewed 3/3, cost 1.50 USD, tool denials 0',
+      exitCode: 0,
+    },
+    {
+      label: 'publishes the parts reviewed before a failing part and fails the check',
+      script: [{ outcome: firstPart }, { error: apiSkipError({ status: 400, message: 'bad request', secrets: [] }) }],
+      calls: 2,
+      published: ['a/x.ts:1', 'a/x.ts:2'],
+      notReviewed:
+        '- Part 2 ("b", 1 files): Anthropic API rejected the request (400)\n- Part 3 ("c", 1 files): Anthropic API rejected the request (400)',
+      result:
+        'Result: 2 comments, publish variant 0, outside the diff 0, outside the part 0, parts reviewed 1/3, cost at least 0.50 USD, tool denials 0',
+      exitCode: 1,
+    },
+  ];
+  for (const { label, script, calls, published, notReviewed, result, exitCode } of cases) {
+    it(`reviews the parts in order through the agent: ${label}`, async () => {
+      const prompts = [];
+      const runAgent = async ({ prompt }) => {
+        prompts.push(prompt);
+        const step = script[prompts.length - 1];
+        if (step.error) throw step.error;
+        return step.outcome;
+      };
+      const reviews = [];
+      const lines = [];
+      const github = { postReview: async (review) => reviews.push(review) };
+      const run = () =>
+        reviewInParts({
+          config,
+          github,
+          secrets: [],
+          route: 'api',
+          pullRequest: { title: 'T', body: 'B' },
+          headSha: 'abc',
+          fullDiff: PATHS.map(fileDiff).join(''),
+          rubric: { text: '', source: 'base' },
+          language: 'en',
+          log: (line) => lines.push(line),
+          runAgent,
+        });
+      assert.equal(await settleReview({ run, github, log: (line) => lines.push(line) }), exitCode);
+      assert.equal(prompts.length, calls);
+      prompts.forEach((prompt, position) => {
+        assert.ok(prompt.includes(`reviewed in 3 parts; the diff below is part ${position + 1}.`));
+        assert.deepEqual(PATHS.filter((path) => prompt.includes(path)), [PATHS[position]]);
+      });
+      assert.equal(reviews.length, 1);
+      assert.deepEqual(reviews[0].comments.map(({ path, line }) => `${path}:${line}`), published);
+      assert.equal(reviews[0].body.includes('**Not reviewed:**'), notReviewed !== null);
+      if (notReviewed) assert.ok(reviews[0].body.includes(notReviewed));
+      assert.ok(lines.includes(result));
     });
   }
 });

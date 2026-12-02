@@ -158,6 +158,7 @@ export const reviewInParts = async ({
   split,
   log,
   now = Date.now,
+  runAgent = runAgentReview,
 }) => {
   const { parts, tooLarge } = split ?? splitDiffIntoParts({ diff: fullDiff, maxBytes: config.maxDiffBytes });
   const deadlineAt = now() + CHUNKED_DEADLINE_MS;
@@ -181,7 +182,7 @@ export const reviewInParts = async ({
       deadlineAt,
       now,
       attempt: ({ route: used, model, timeoutMs }) =>
-        runAgentReview({
+        runAgent({
           model,
           route: used,
           timeoutMs,
