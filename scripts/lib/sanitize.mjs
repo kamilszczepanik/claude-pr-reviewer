@@ -37,18 +37,38 @@ const sanitizeProse = ({ prose, imagePlaceholder }) =>
     .replace(HTML_OPENING, '&lt;')
     .replace(MENTION, `$1@${ZERO_WIDTH_SPACE}$2`);
 
-export const sanitizeMarkdown = ({ text, language = 'en' }) => {
-  const clean = (prose) => sanitizeProse({ prose, imagePlaceholder: MESSAGES[language].imagePlaceholder });
+const neutraliseCode = (code) =>
+  code.replace(HTML_OPENING, `<${ZERO_WIDTH_SPACE}`).replace(MENTION, `$1@${ZERO_WIDTH_SPACE}$2`);
+
+const sanitizeOnce = ({ text, imagePlaceholder }) => {
   let sanitized = '';
   let position = 0;
   for (const { 0: code, index } of text.matchAll(CODE_SEGMENT)) {
-    sanitized += `${clean(text.slice(position, index))}${code}`;
+    sanitized += `${sanitizeProse({ prose: text.slice(position, index), imagePlaceholder })}${neutraliseCode(code)}`;
     position = index + code.length;
   }
-  return `${sanitized}${clean(text.slice(position))}`;
+  return `${sanitized}${sanitizeProse({ prose: text.slice(position), imagePlaceholder })}`;
 };
 
-const LITERAL_ESCAPES = { '&': '&amp;', '<': '&lt;', '`': '\\`', '[': '\\[', ']': '\\]', '@': `@${ZERO_WIDTH_SPACE}` };
+export const sanitizeMarkdown = ({ text, language = 'en' }) => {
+  const { imagePlaceholder } = MESSAGES[language];
+  let current = text;
+  let next = sanitizeOnce({ text: current, imagePlaceholder });
+  while (next !== current) {
+    current = next;
+    next = sanitizeOnce({ text: current, imagePlaceholder });
+  }
+  return next;
+};
+
+const LITERAL_ESCAPES = {
+  '&': '&amp;',
+  '<': '&lt;',
+  '`': '\\`',
+  '[': '&#91;',
+  ']': '&#93;',
+  '@': `@${ZERO_WIDTH_SPACE}`,
+};
 
 export const quotedLiteral = (text) => JSON.stringify(text).replace(/[&<`[\]@]/g, (char) => LITERAL_ESCAPES[char]);
 
@@ -57,23 +77,35 @@ export const capLength = ({ text, maxChars, language = 'en' }) => {
   return text.length <= maxChars ? text : `${text.slice(0, maxChars - truncationMark.length)}${truncationMark}`;
 };
 
-export const capOutsideCode = ({ text, maxChars, language = 'en' }) => {
-  if (text.length <= maxChars) return text;
-  const { truncationMark } = MESSAGES[language];
-  let end = maxChars - truncationMark.length;
+const cutAt = ({ text, end }) => text.slice(0, end);
+
+const cutOutsideCode = ({ text, end }) => {
   for (const { 0: code, index } of text.matchAll(CODE_SEGMENT)) {
     if (index >= end) break;
-    if (index + code.length > end) {
-      end = index;
-      break;
-    }
+    if (index + code.length > end) return text.slice(0, index);
   }
-  return `${text.slice(0, end)}${truncationMark}`;
+  return text.slice(0, end);
 };
 
-export const cleanModelText =({ text, secrets, maxChars, language = 'en' }) =>
-  capLength({
-    text: sanitizeMarkdown({ text: redactSecrets({ text, secrets, language }), language }),
-    maxChars,
-    language,
-  });
+const capThenSanitize = ({ text, maxChars, language, cut }) => {
+  const whole = sanitizeMarkdown({ text, language });
+  if (whole.length <= maxChars) return whole;
+  const { truncationMark } = MESSAGES[language];
+  const room = maxChars - truncationMark.length;
+  let end = room;
+  for (;;) {
+    const capped = cut({ text, end: Math.max(0, end) });
+    const clean = sanitizeMarkdown({ text: capped, language });
+    if (clean.length <= room) return `${clean}${truncationMark}`;
+    end = Math.min(end - 1, Math.floor((end * room) / clean.length));
+  }
+};
+
+export const capMarkdown = ({ text, maxChars, language = 'en' }) =>
+  capThenSanitize({ text, maxChars, language, cut: cutAt });
+
+export const capOutsideCode = ({ text, maxChars, language = 'en' }) =>
+  capThenSanitize({ text, maxChars, language, cut: cutOutsideCode });
+
+export const cleanModelText = ({ text, secrets, maxChars, language = 'en' }) =>
+  capMarkdown({ text: redactSecrets({ text, secrets, language }), maxChars, language });

@@ -3,6 +3,7 @@ import { describe, it } from 'node:test';
 
 import { buildChunkedReviewBody, buildChunkedShortBody } from '../scripts/lib/chunked-body.mjs';
 import { MESSAGES } from '../scripts/lib/messages.mjs';
+import { sanitizeMarkdown } from '../scripts/lib/sanitize.mjs';
 import {
   buildReviewBody,
   buildShortBody,
@@ -223,12 +224,16 @@ describe('chunked review body', () => {
       parts,
       tooLarge: Array.from({ length: 200 }, (_, offset) => ({ path: path(offset), bytes: 200_000 })),
       droppedOverCap: 0,
-      fallbackComments: Array.from({ length: 20 }, (_, line) => ({
-        path: 'a.ts',
-        line: line + 1,
-        severity: 'high',
-        body: span(3_000),
-      })),
+      fallbackComments: [
+        { path: 'a.ts', line: 21, severity: 'high', body: 'see ```' },
+        { path: 'a.ts', line: 22, severity: 'high', body: '```![i](https://e.test/p.png)```' },
+        ...Array.from({ length: 20 }, (_, line) => ({
+          path: 'a.ts',
+          line: line + 1,
+          severity: 'high',
+          body: span(3_000),
+        })),
+      ],
       routes: ['api'],
       model: 'm',
       turns: 600,
@@ -238,10 +243,14 @@ describe('chunked review body', () => {
     };
     const body = buildChunkedReviewBody(input);
     for (const text of [body, buildChunkedShortBody(input)]) {
-      assert.equal(text.match(/<details/g)?.length ?? 0, text.match(/`<details>y+`/g)?.length ?? 0);
+      assert.equal(text.match(/<\u200Bdetails/g)?.length ?? 0, text.match(/`<\u200Bdetails>y+`/g)?.length ?? 0);
+      assert.ok(!text.includes('&lt;details'));
     }
     assert.ok(body.length < GITHUB_BODY_LIMIT);
-    assert.ok(body.includes('("src/\\`\\`\\`p0\\`&lt;img src=x>\\[a\\](b)@​kamil0"'));
+    assert.ok(body.includes('("src/\\`\\`\\`p0\\`&lt;img src=x>&#91;a&#93;(b)@​kamil0"'));
+    const content = body.slice(0, body.lastIndexOf('\n\n'));
+    assert.equal(sanitizeMarkdown({ text: content }), content);
+    assert.ok(body.includes('22 (high): ```(image removed)```'));
     assert.ok(!body.includes('<img'));
     assert.doesNotMatch(body, /@(?!​)/);
     assert.ok(body.includes('**Not reviewed:**\n- Part 51'));
