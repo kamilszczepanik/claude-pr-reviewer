@@ -215,6 +215,8 @@ files it did not cover. With `review-mode: chunked` the whole diff is reviewed i
   next parts go on within the rest of `max-budget-usd`. A diff that fits in one part is reviewed as in `single` mode
   under the same cap.
 - `max-parts` caps the number of parts; parts over it are listed as not reviewed: part limit.
+- `max-budget-usd` caps the whole review and wins over `max-parts` × `max-part-budget-usd`: 20 parts at $2 each never
+  mean $40, because the review stops at the whole-review cap and lists the remaining parts as not reviewed: budget.
 - The parts not reviewed are listed right under the heading of the review, before the summaries of the parts.
 - A part that fails locally (invalid model output, time limit) is listed as not reviewed with its reason, and the
   check fails after the partial review is published. When no part was reviewed, the "review skipped" comment names
