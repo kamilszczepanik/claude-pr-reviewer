@@ -1,4 +1,5 @@
 import { MAX_TURNS } from './config.mjs';
+import { usd } from './cost.mjs';
 import { apiErrorDetail, apiSkipError, skipError } from './failure.mjs';
 import { parseReview } from './review-result.mjs';
 
@@ -33,7 +34,9 @@ const parsedReview = (result) => {
 
 const settle = ({ result, maxBudgetUsd, guardDenials, secrets, route }) => {
   if (result.subtype === 'error_max_turns') throw partLocal(skipError(`turn limit of ${MAX_TURNS} exhausted`));
-  if (result.subtype === 'error_max_budget_usd') throw skipError(`budget of ${maxBudgetUsd} USD exceeded`);
+  if (result.subtype === 'error_max_budget_usd') {
+    throw Object.assign(skipError(`budget of ${usd(maxBudgetUsd)} exceeded`), { overBudget: true });
+  }
   const errorText = sdkErrorText(result);
   if (result.is_error) {
     const skip = apiSkipError({ status: result.api_error_status ?? null, message: errorText, secrets, route });

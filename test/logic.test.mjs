@@ -143,22 +143,39 @@ describe('parseReview', () => {
   }
 });
 
-describe('readConfig reviewMode', () => {
+describe('readConfig inputs', () => {
   const baseEnv = { GITHUB_REPOSITORY: 'o/r', GH_TOKEN: 'token', PR_NUMBER: '7' };
   const cases = [
-    { label: 'no input', mode: undefined, expected: 'single' },
-    { label: 'single', mode: 'single', expected: 'single' },
-    { label: 'chunked', mode: 'chunked', expected: 'chunked' },
-    { label: 'an unknown value', mode: 'bogus', error: 'review-mode must be single or chunked' },
+    { label: 'no review mode', env: {}, expected: { reviewMode: 'single' } },
+    { label: 'single', env: { REVIEW_MODE: 'single' }, expected: { reviewMode: 'single' } },
+    { label: 'chunked', env: { REVIEW_MODE: 'chunked' }, expected: { reviewMode: 'chunked' } },
+    { label: 'an unknown review mode', env: { REVIEW_MODE: 'bogus' }, error: 'review-mode must be single or chunked' },
+    { label: 'no budget inputs', env: {}, expected: { maxBudgetUsd: 2, maxPartBudgetUsd: 2, maxParts: 20 } },
+    {
+      label: 'a total budget, a part budget and a part limit',
+      env: { MAX_BUDGET_USD: '8', MAX_PART_BUDGET_USD: '2', MAX_PARTS: '16' },
+      expected: { maxBudgetUsd: 8, maxPartBudgetUsd: 2, maxParts: 16 },
+    },
+    {
+      label: 'a part budget above the total',
+      env: { MAX_BUDGET_USD: '2', MAX_PART_BUDGET_USD: '5' },
+      expected: { maxBudgetUsd: 2, maxPartBudgetUsd: 2, maxParts: 20 },
+    },
+    {
+      label: 'zero part budget and part limit',
+      env: { MAX_PART_BUDGET_USD: '0', MAX_PARTS: '0' },
+      expected: { maxBudgetUsd: 2, maxPartBudgetUsd: 2, maxParts: 20 },
+    },
   ];
-  for (const { label, mode, expected, error } of cases) {
+  for (const { label, env, expected, error } of cases) {
     it(`reads ${label}`, async () => {
-      const read = readConfig({ ...baseEnv, ...(mode === undefined ? {} : { REVIEW_MODE: mode }) });
+      const read = readConfig({ ...baseEnv, ...env });
       if (error) {
         await assert.rejects(read, { message: error });
         return;
       }
-      assert.equal((await read).reviewMode, expected);
+      const config = await read;
+      assert.deepEqual(Object.fromEntries(Object.keys(expected).map((key) => [key, config[key]])), expected);
     });
   }
 });

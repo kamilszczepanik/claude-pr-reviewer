@@ -25,6 +25,7 @@ export const MESSAGES = {
     costAtLeast: (cost) => `at least ${cost}`,
     budgetReason: (cost) => `budget of ${cost} reached`,
     deadlineReason: 'time limit of the review reached',
+    partsReason: (count) => `part limit of ${count} reached`,
   },
   pl: {
     severities: { critical: 'krytyczna', high: 'wysoka', medium: 'średnia', low: 'niska' },
@@ -52,5 +53,6 @@ export const MESSAGES = {
     costAtLeast: (cost) => `co najmniej ${cost}`,
     budgetReason: (cost) => `osiągnięty budżet ${cost}`,
     deadlineReason: 'minął limit czasu przeglądu',
+    partsReason: (count) => `osiągnięty limit części ${count}`,
   },
 };

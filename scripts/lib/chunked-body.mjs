@@ -5,6 +5,7 @@ import { capOutsideCode, quotedLiteral, sanitizeMarkdown } from './sanitize.mjs'
 
 const MAX_PART_LINES_CHARS = 30_000;
 const MAX_TOO_LARGE_NOTE_CHARS = 5_000;
+const MAX_NOT_REVIEWED_CHARS = 10_000;
 const MAX_LISTED_DIRECTORIES = 3;
 
 const hasCost = (costUsd) => knownCost(costUsd) !== null;
@@ -47,7 +48,13 @@ const notReviewedBlock = ({ parts, language }) => {
         reason: sanitizeMarkdown({ text: reason, language }),
       }),
     );
-  return lines.length > 0 ? [messages.notReviewedHeading, ...lines].join('\n') : '';
+  return lines.length > 0
+    ? capOutsideCode({
+        text: [messages.notReviewedHeading, ...lines].join('\n'),
+        maxChars: MAX_NOT_REVIEWED_CHARS,
+        language,
+      })
+    : '';
 };
 
 const tooLargeNote = ({ tooLarge, language }) =>
@@ -106,8 +113,8 @@ export const buildChunkedReviewBody = ({
   const messages = MESSAGES[language];
   const content = [
     heading({ parts, totalCostUsd, costComplete, messages }),
-    capOutsideCode({ text: partLines({ parts, language }).join('\n\n'), maxChars: MAX_PART_LINES_CHARS, language }),
     notReviewedBlock({ parts, language }),
+    capOutsideCode({ text: partLines({ parts, language }).join('\n\n'), maxChars: MAX_PART_LINES_CHARS, language }),
     tooLargeNote({ tooLarge, language }),
     droppedOverCap > 0 ? messages.droppedOverCap(droppedOverCap) : '',
     partCostsLine({ parts, language }),

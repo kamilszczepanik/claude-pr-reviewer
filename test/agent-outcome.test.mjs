@@ -59,7 +59,7 @@ describe('reviewOutcome', () => {
         guardDenials: 0,
       },
       outcome: {
-        thrown: skipped('budget of 2 USD exceeded', { costUsd: 2.03, tokens: NO_TOKENS, partLocal: undefined }),
+        thrown: skipped('budget of 2.00 USD exceeded', { costUsd: 2.03, tokens: NO_TOKENS, partLocal: undefined }),
       },
     },
     {

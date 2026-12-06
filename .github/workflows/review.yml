@@ -16,6 +16,14 @@ on:
         description: Hard cost cap of one review in USD; the run is skipped, not failed, when it is reached
         type: number
         default: 2
+      max-part-budget-usd:
+        description: 'Cost cap of one model run in USD: one part in chunked mode, or the whole review when the diff fits in one part; 0 means max-budget-usd'
+        type: number
+        default: 0
+      max-parts:
+        description: Most parts reviewed in chunked mode; the rest are listed as not reviewed
+        type: number
+        default: 20
       review-mode:
         description: single reviews one diff cut at max-diff-bytes; chunked reviews the whole diff in parts within max-budget-usd
         type: string
@@ -91,12 +99,14 @@ jobs:
 
       - name: Review with Claude
         if: steps.pr.outputs.fork == 'false'
-        uses: kamilszczepanik/claude-pr-reviewer@05705c43a56b259a3e80147281c93b1718ee7df7  # v1.6.0
+        uses: kamilszczepanik/claude-pr-reviewer@76fa79214a451895f14d1931806b2adf089d3677  # v1.7.0
         with:
           model: ${{ inputs.model }}
           max-comments: ${{ inputs.max-comments }}
           max-diff-bytes: ${{ inputs.max-diff-bytes }}
           max-budget-usd: ${{ inputs.max-budget-usd }}
+          max-part-budget-usd: ${{ inputs.max-part-budget-usd }}
+          max-parts: ${{ inputs.max-parts }}
           review-mode: ${{ inputs.review-mode }}
           pr-number: ${{ steps.pr.outputs.number }}
           head-sha: ${{ steps.pr.outputs.head-sha }}

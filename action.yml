@@ -14,6 +14,14 @@ inputs:
     description: Hard cost cap of one review in USD
     required: false
     default: '2'
+  max-part-budget-usd:
+    description: 'Cost cap of one model run in USD: one part in chunked mode, or the whole review when the diff fits in one part; 0 means max-budget-usd'
+    required: false
+    default: '0'
+  max-parts:
+    description: Most parts reviewed in chunked mode; the rest are listed as not reviewed
+    required: false
+    default: '20'
   review-mode:
     description: single reviews one diff cut at max-diff-bytes; chunked reviews the whole diff in parts within max-budget-usd
     required: false
@@ -55,6 +63,8 @@ runs:
         MAX_COMMENTS: ${{ inputs.max-comments }}
         MAX_DIFF_BYTES: ${{ inputs.max-diff-bytes }}
         MAX_BUDGET_USD: ${{ inputs.max-budget-usd }}
+        MAX_PART_BUDGET_USD: ${{ inputs.max-part-budget-usd }}
+        MAX_PARTS: ${{ inputs.max-parts }}
         REVIEW_MODE: ${{ inputs.review-mode }}
         PR_NUMBER: ${{ inputs.pr-number }}
         HEAD_SHA: ${{ inputs.head-sha }}

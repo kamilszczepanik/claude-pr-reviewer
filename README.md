@@ -14,7 +14,8 @@ comments and a short summary. It is in daily use in three repositories.
   branch, so a pull request cannot rewrite the rules that judge it.
 - **Costs cents, with a hard cap.** About $0.10 to $0.50 per review on Claude Sonnet 5.5, usually $0.30 to $0.50
   (measured over seven real reviews). Each run stops at `max-budget-usd` (default $2).
-  A large pull request can be reviewed in parts on demand (`review-mode: chunked`), at about $0.40 per 150 KB part.
+  A large pull request is reviewed in parts (`review-mode: chunked`) at about $0.35 per 150 KB part; the recommended
+  caller caps it at $6 per review, $2 per part and 20 parts.
 - **Never breaks your checks.** Out of credit, rate limited or timed out: it posts "review skipped" and exits green.
 - **Fallback:** when the Anthropic API credit or usage limit runs out, the review retries once through
   [Vercel AI Gateway](https://vercel.com/ai-gateway) and says which route it took.
@@ -93,9 +94,13 @@ jobs:
     permissions:
       contents: read
       pull-requests: write
-    uses: kamilszczepanik/claude-pr-reviewer/.github/workflows/review.yml@39d3feeacbc5522102aad6c0b1554ed4f94a6227 # v1.6.0
+    uses: kamilszczepanik/claude-pr-reviewer/.github/workflows/review.yml@1f81107a588e53261bdb21004a4fcbbc971b6aa2 # v1.7.0
     with:
       pr-number: ${{ inputs.pr-number }}
+      review-mode: chunked
+      max-budget-usd: 6
+      max-part-budget-usd: 2
+      max-parts: 20
     secrets:
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
       AI_GATEWAY_API_KEY: ${{ secrets.AI_GATEWAY_API_KEY }}
@@ -105,7 +110,8 @@ Only the review job gets `pull-requests: write`; the workflow level stays at `co
 (the review comes on "Ready for review") and pull requests from forks, which do not receive secrets.
 
 To review every new commit too, use [examples/claude-review-every-push.yml](examples/claude-review-every-push.yml)
-instead. It adds `synchronize`, so each push to an open pull request is a new paid review.
+instead. It adds `synchronize`, so each push to an open pull request is a new paid review. It stays in `single`
+mode, because every push is a new paid review.
 
 For a deeper review, pass `model: claude-opus-5-5` under `with:`.
 
@@ -132,20 +138,23 @@ If your organization allows only selected actions, add `kamilszczepanik/claude-p
 
 All inputs of the reusable workflow (`workflow_call`) are optional:
 
-| Input            | Type   | Default                       | Meaning                                                                                                                                           |
-| ---------------- | ------ | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `model`          | string | `claude-sonnet-5-5`           | Claude model id                                                                                                                                   |
-| `max-comments`   | number | 15                            | maximum inline comments; the rest are counted in the summary                                                                                      |
-| `max-diff-bytes` | number | 150000                        | diff size sent to the model, cut at file boundaries, smallest first                                                                               |
-| `review-mode`    | string | `single`                      | `single` reviews one diff cut at `max-diff-bytes`; `chunked` reviews the whole diff in parts of at most `max-diff-bytes`                          |
-| `max-budget-usd` | number | 2                             | hard cost cap of one review, all parts together in chunked mode; at the cap the run stops                                                         |
-| `pr-number`      | string | empty                         | pull request number for a manual rerun; digits only                                                                                               |
-| `gateway-model`  | string | `anthropic/claude-sonnet-5.5` | model id on the AI Gateway route                                                                                                                  |
+| Input                 | Type   | Default                       | Meaning                                                                                                                             |
+| --------------------- | ------ | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `model`               | string | `claude-sonnet-5-5`           | Claude model id                                                                                                                     |
+| `max-comments`        | number | 15                            | maximum inline comments; the rest are counted in the summary                                                                        |
+| `max-diff-bytes`      | number | 150000                        | diff size sent to the model, cut at file boundaries, smallest first                                                                 |
+| `review-mode`         | string | `single`                      | `single` reviews one diff cut at `max-diff-bytes`; `chunked` reviews the whole diff in parts of at most `max-diff-bytes`            |
+| `max-budget-usd`      | number | 2                             | hard cost cap of one review, all parts together; one model run stops earlier at `max-part-budget-usd` when set                      |
+| `max-part-budget-usd` | number | 0                             | cost cap of one model run: one part in chunked mode, or the whole review when the diff fits in one part; `0` means `max-budget-usd` |
+| `max-parts`           | number | 20                            | most parts reviewed in chunked mode; the rest are listed as not reviewed: part limit                                                |
+| `pr-number`           | string | empty                         | pull request number for a manual rerun; digits only                                                                                 |
+| `gateway-model`       | string | `anthropic/claude-sonnet-5.5` | model id on the AI Gateway route                                                                                                    |
 
 Secrets: `ANTHROPIC_API_KEY` and `AI_GATEWAY_API_KEY`, both optional, passed explicitly (not `secrets: inherit`).
-With neither, the review is skipped with a comment and no red check. At the `max-budget-usd` cap the run posts
-"review skipped", and the tokens used so far are still billed. On the API route the job log shows the cost of
-each run.
+With neither, the review is skipped with a comment and no red check. One model run stops at `max-part-budget-usd`
+when it is set, otherwise at `max-budget-usd`, and the tokens used so far are still billed. A review that fits in one
+part then posts "review skipped"; in chunked mode the part is listed as not reviewed and the next parts go on within
+the rest of `max-budget-usd`. On the API route the job log shows the cost of each run.
 
 ## How it works
 
@@ -169,6 +178,7 @@ behind the pin must not change without a visible change in your workflow. Add th
 
 | Version  | SHA                                        |
 | -------- | ------------------------------------------ |
+| `v1.7.0` | `1f81107a588e53261bdb21004a4fcbbc971b6aa2` |
 | `v1.6.0` | `39d3feeacbc5522102aad6c0b1554ed4f94a6227` |
 | `v1.5.0` | `9a9f06675ac799e0ddce4d160899d15a51a8f8c0` |
 | `v1.4.1` | `2d24e5d68433b0e014ee1c7ade9207acb8bc587e` |
@@ -189,18 +199,23 @@ Each run is a new paid review. `workflow_dispatch` works only once the caller wo
 
 ## Large pull requests
 
-A pull request over `max-diff-bytes` is cut at that size by default, and the review lists the files it did not cover.
-With `review-mode: chunked` the whole diff is reviewed instead:
+A pull request over `max-diff-bytes` is cut at that size in `single` mode (the default), and the review lists the
+files it did not cover. With `review-mode: chunked` the whole diff is reviewed instead:
 
 - The diff is split by directory into parts of at most `max-diff-bytes`, and a part is never split inside a directory
   that fits. A file larger than `max-diff-bytes` is in no part and is listed as skipped, with the reason.
 - The parts are reviewed one after another with the same prompt, and the result is one review: comments from all
   parts (at most `max-comments` in total, most serious first), a list of the parts, the parts not reviewed with the
   reason, and the files larger than `max-diff-bytes`.
-- Each part costs about $0.40 for 150 KB. The review shows the cost of each part and the total, and the job log has
+- Each part costs about $0.35 for 150 KB. The review shows the cost of each part and the total, and the job log has
   one line per part and a total line.
 - `max-budget-usd` covers the whole review. At the cap the review publishes what it reviewed and lists the rest as
   not reviewed: budget. A part whose cost is unknown uses up the remaining budget and stops the run in the same way.
+- `max-part-budget-usd` caps each part. A part that reaches it is listed as not reviewed: budget exceeded, and the
+  next parts go on within the rest of `max-budget-usd`. A diff that fits in one part is reviewed as in `single` mode
+  under the same cap.
+- `max-parts` caps the number of parts; parts over it are listed as not reviewed: part limit.
+- The parts not reviewed are listed right under the heading of the review, before the summaries of the parts.
 - A part that fails locally (invalid model output, time limit) is listed as not reviewed with its reason, and the
   check fails after the partial review is published. When no part was reviewed, the "review skipped" comment names
   the reason and the check still fails.
@@ -209,31 +224,12 @@ With `review-mode: chunked` the whole diff is reviewed instead:
   plain `@user` mentions are neutralized. Other Markdown, such as links, is not guaranteed to be neutralized.
 - A diff that fits in one part is reviewed exactly as in `single` mode.
 
-Turn `chunked` on by hand only, for example as a `workflow_dispatch` input of your caller workflow:
-
-```yaml
-  workflow_dispatch:
-    inputs:
-      pr-number:
-        description: PR number to review again
-        required: true
-        type: string
-      review-mode:
-        description: single or chunked
-        type: choice
-        options: [single, chunked]
-        default: single
-```
-
-```yaml
-    with:
-      pr-number: ${{ inputs.pr-number }}
-      review-mode: ${{ inputs.review-mode || 'single' }}
-      max-budget-usd: ${{ inputs.review-mode == 'chunked' && 6 || 2 }}
-```
+The recommended caller (quick start above) runs `chunked` on every pull request: a small diff costs what it costs
+in `single` mode, a large one about $0.35 per 150 KB part, at most $6. A manual rerun with the same caller reviews
+in parts too:
 
 ```sh
-gh workflow run claude-review.yml --repo <owner>/<repo> -f pr-number=<n> -f review-mode=chunked
+gh workflow run claude-review.yml --repo <owner>/<repo> -f pr-number=<n>
 ```
 
 ## Security

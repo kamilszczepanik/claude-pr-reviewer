@@ -5,6 +5,7 @@ const DEFAULT_GATEWAY_MODEL = 'anthropic/claude-sonnet-5.5';
 const DEFAULT_MAX_COMMENTS = 15;
 const DEFAULT_MAX_DIFF_BYTES = 150_000;
 const DEFAULT_MAX_BUDGET_USD = 2;
+const DEFAULT_MAX_PARTS = 20;
 
 export const MAX_TURNS = 20;
 export const REVIEW_MODES = ['single', 'chunked'];
@@ -33,6 +34,7 @@ export const readConfig = async (env) => {
   const prNumber = event.pull_request?.number ?? positiveInt(env.PR_NUMBER, null);
   if (!prNumber) throw new Error('No PR number: neither a pull_request event nor a pr-number input');
   if (!env.GITHUB_REPOSITORY || !env.GH_TOKEN) throw new Error('Missing GITHUB_REPOSITORY or GH_TOKEN');
+  const maxBudgetUsd = positiveNumber(env.MAX_BUDGET_USD, DEFAULT_MAX_BUDGET_USD);
   return {
     repo: env.GITHUB_REPOSITORY,
     prNumber,
@@ -40,7 +42,9 @@ export const readConfig = async (env) => {
     model: env.REVIEW_MODEL || DEFAULT_MODEL,
     maxComments: positiveInt(env.MAX_COMMENTS, DEFAULT_MAX_COMMENTS),
     maxDiffBytes: positiveInt(env.MAX_DIFF_BYTES, DEFAULT_MAX_DIFF_BYTES),
-    maxBudgetUsd: positiveNumber(env.MAX_BUDGET_USD, DEFAULT_MAX_BUDGET_USD),
+    maxBudgetUsd,
+    maxPartBudgetUsd: Math.min(maxBudgetUsd, positiveNumber(env.MAX_PART_BUDGET_USD, maxBudgetUsd)),
+    maxParts: positiveInt(env.MAX_PARTS, DEFAULT_MAX_PARTS),
     reviewMode: reviewModeOf(env.REVIEW_MODE),
     repoDir: env.REPO_DIR || process.cwd(),
     githubToken: env.GH_TOKEN,
