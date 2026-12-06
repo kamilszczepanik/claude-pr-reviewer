@@ -26,6 +26,10 @@ jobs:
     uses: kamilszczepanik/claude-pr-reviewer/.github/workflows/review.yml@39d3feeacbc5522102aad6c0b1554ed4f94a6227 # v1.6.0
     with:
       pr-number: ${{ inputs.pr-number }}
+      review-mode: chunked
+      max-budget-usd: 6
+      max-part-budget-usd: 2
+      max-parts: 20
     secrets:
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
       AI_GATEWAY_API_KEY: ${{ secrets.AI_GATEWAY_API_KEY }}
