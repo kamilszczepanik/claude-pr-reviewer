@@ -82,13 +82,18 @@ export const runParts = async ({
       record({ part, reason: stop });
       continue;
     }
+    const allowance = Math.min(remaining, maxPartBudgetUsd);
     try {
-      const outcome = await reviewPart({ part, route, maxBudgetUsd: Math.min(remaining, maxPartBudgetUsd) });
+      const outcome = await reviewPart({ part, route, maxBudgetUsd: allowance });
       route = outcome.route;
       record({ part, outcome, costUsd: charge({ value: outcome.costUsd, allowance: remaining }) });
     } catch (error) {
       route = error?.route ?? route;
       const costUsd = charge({ value: error?.costUsd, allowance: remaining });
+      if (error?.overBudget === true && allowance < remaining) {
+        record({ part, reason: { kind: 'error', text: error.skipReason }, costUsd, error });
+        continue;
+      }
       if (isLocalError(error)) {
         firstLocalError ??= error;
         failsCheck = true;

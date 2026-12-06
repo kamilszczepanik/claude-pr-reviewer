@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
+import { reviewOutcome } from '../scripts/lib/agent-outcome.mjs';
 import { reviewInParts, runParts } from '../scripts/lib/chunked-review.mjs';
 import { apiSkipError, skipError } from '../scripts/lib/failure.mjs';
 import { settleReview } from '../scripts/lib/publish.mjs';
@@ -35,6 +36,19 @@ const rejectedOutput = () =>
     costUsd: 0.25,
   });
 
+const overBudget = ({ maxBudgetUsd, costUsd }) => {
+  try {
+    return reviewOutcome({
+      result: { subtype: 'error_max_budget_usd', is_error: true, errors: [], total_cost_usd: costUsd },
+      maxBudgetUsd,
+      guardDenials: 0,
+      secrets: [],
+    });
+  } catch (error) {
+    return error;
+  }
+};
+
 const exhausted = Object.assign(skipError('Anthropic API credit exhausted; AI gateway: key budget exhausted'), {
   failsCheck: false,
   costUsd: 0,
@@ -43,6 +57,7 @@ const exhausted = Object.assign(skipError('Anthropic API credit exhausted; AI ga
 const budget = { kind: 'budget', text: 'budget of 1.75 USD reached' };
 const budgetOf4 = { kind: 'budget', text: 'budget of 4.00 USD reached' };
 const budgetOf3 = { kind: 'budget', text: 'budget of 3.00 USD reached' };
+const budgetOf6 = { kind: 'budget', text: 'budget of 6.00 USD reached' };
 const deadline = { kind: 'deadline', text: 'time limit of the review reached' };
 const partLimit = { kind: 'parts', text: 'part limit of 2 reached' };
 
@@ -287,6 +302,31 @@ describe('runParts', () => {
         { index: 3, reviewed: false, reason: budgetOf3, costUsd: null },
       ],
       spent: 2.75,
+      costComplete: true,
+      failsCheck: false,
+    },
+    {
+      label: 'goes on after a part that reached the part budget, within the rest of the total',
+      count: 4,
+      maxBudgetUsd: 6,
+      maxPartBudgetUsd: 2,
+      script: [
+        { error: overBudget({ maxBudgetUsd: 2, costUsd: 2.25 }) },
+        { outcome: done({ costUsd: 1.5 }) },
+        { outcome: done({ costUsd: 0.5 }) },
+      ],
+      calls: [
+        { index: 1, route: 'api', maxBudgetUsd: 2 },
+        { index: 2, route: 'api', maxBudgetUsd: 2 },
+        { index: 3, route: 'api', maxBudgetUsd: 2 },
+      ],
+      results: [
+        { index: 1, reviewed: false, reason: { kind: 'error', text: 'budget of 2.00 USD exceeded' }, costUsd: 2.25 },
+        { index: 2, reviewed: true, reason: null, costUsd: 1.5 },
+        { index: 3, reviewed: true, reason: null, costUsd: 0.5 },
+        { index: 4, reviewed: false, reason: budgetOf6, costUsd: null },
+      ],
+      spent: 4.25,
       costComplete: true,
       failsCheck: false,
     },

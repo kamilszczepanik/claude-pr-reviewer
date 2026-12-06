@@ -171,8 +171,8 @@ describe('chunked review body', () => {
       ],
       short:
         '**Not reviewed:** parts: 1.\n**Skipped files:** files larger than max-diff-bytes, not reviewed: 1.',
+      notReviewed: '**Not reviewed:**\n- Part 3 ("test", files: 2): budget of 6.00 USD reached',
       rest: [
-        '**Not reviewed:**\n- Part 3 ("test", files: 2): budget of 6.00 USD reached',
         '**Skipped files:** files larger than max-diff-bytes, not reviewed: 1 ("data/big.json").',
         'Comments dropped over the limit: 2.',
         'Cost per part: 1: 0.41 USD · 2: cost unknown',
@@ -187,8 +187,8 @@ describe('chunked review body', () => {
         '**Część 2** ("a", "b", "c", …, plików: 12): Druga.',
       ],
       short: '**Nie sprawdzone:** części: 1.\n**Pominięte pliki:** pliki większe niż max-diff-bytes, nie sprawdzone: 1.',
+      notReviewed: '**Nie sprawdzone:**\n- Część 3 ("test", plików: 2): osiągnięty budżet 6.00 USD',
       rest: [
-        '**Nie sprawdzone:**\n- Część 3 ("test", plików: 2): osiągnięty budżet 6.00 USD',
         '**Pominięte pliki:** pliki większe niż max-diff-bytes, nie sprawdzone: 1 ("data/big.json").',
         'Pominięte uwagi ponad limit: 2.',
         'Koszt części: 1: 0.41 USD · 2: koszt nieznany',
@@ -198,11 +198,11 @@ describe('chunked review body', () => {
     },
   };
   for (const [language, texts] of Object.entries(expectedTexts)) {
-    it(`writes the parts, the parts not reviewed, the skipped files and the costs in ${language}`, () => {
+    it(`writes the parts not reviewed first, then the parts, the skipped files and the costs in ${language}`, () => {
       const input = chunkedInput(language);
       assert.equal(
         buildChunkedReviewBody(input),
-        [texts.heading, ...texts.parts, ...texts.rest, texts.footer].join('\n\n'),
+        [texts.heading, texts.notReviewed, ...texts.parts, ...texts.rest, texts.footer].join('\n\n'),
       );
       assert.equal(
         buildChunkedShortBody(input),
