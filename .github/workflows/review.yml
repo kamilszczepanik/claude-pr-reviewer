@@ -99,7 +99,7 @@ jobs:
 
       - name: Review with Claude
         if: steps.pr.outputs.fork == 'false'
-        uses: kamilszczepanik/claude-pr-reviewer@05705c43a56b259a3e80147281c93b1718ee7df7  # v1.6.0
+        uses: kamilszczepanik/claude-pr-reviewer@76fa79214a451895f14d1931806b2adf089d3677  # v1.7.0
         with:
           model: ${{ inputs.model }}
           max-comments: ${{ inputs.max-comments }}
