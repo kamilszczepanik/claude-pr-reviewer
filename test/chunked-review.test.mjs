@@ -474,6 +474,19 @@ describe('reviewInParts', () => {
       exitCode: 0,
     },
     {
+      label: 'lists the oversize files in the skip comment when every file is over max-diff-bytes',
+      caps: { maxDiffBytes: 10 },
+      script: [],
+      calls: 0,
+      published: null,
+      notReviewed:
+        '**Skipped files:** files larger than max-diff-bytes, not reviewed: 3 ("a/x.ts", "b/y.ts", "c/z.ts").',
+      partLog:
+        'Review of PR #7: chunked, parts 0, diff 231 B, too large files 3, rubric from base, language en, max parts 20, part budget 4.00 USD',
+      result: 'Claude review skipped: every file is larger than max-diff-bytes',
+      exitCode: 0,
+    },
+    {
       label: 'lists the parts over the part limit as not reviewed',
       caps: { maxParts: 1 },
       script: [{ outcome: firstPart }],

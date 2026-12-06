@@ -209,18 +209,19 @@ files it did not cover. With `review-mode: chunked` the whole diff is reviewed i
   reason, and the files larger than `max-diff-bytes`.
 - Each part costs about $0.35 for 150 KB. The review shows the cost of each part and the total, and the job log has
   one line per part and a total line.
-- `max-budget-usd` covers the whole review. At the cap the review publishes what it reviewed and lists the rest as
-  not reviewed: budget. A part whose cost is unknown uses up the remaining budget and stops the run in the same way.
+- `max-budget-usd` covers the whole review and wins over `max-parts` × `max-part-budget-usd`: 20 parts at $2 each
+  never mean $40. At the cap the review publishes what it reviewed and lists the rest as not reviewed: budget. A part
+  whose cost is unknown uses up the remaining budget and stops the run in the same way.
 - `max-part-budget-usd` caps each part. A part that reaches it is listed as not reviewed: budget exceeded, and the
   next parts go on within the rest of `max-budget-usd`. A diff that fits in one part is reviewed as in `single` mode
   under the same cap.
 - `max-parts` caps the number of parts; parts over it are listed as not reviewed: part limit.
-- `max-budget-usd` caps the whole review and wins over `max-parts` × `max-part-budget-usd`: 20 parts at $2 each never
-  mean $40, because the review stops at the whole-review cap and lists the remaining parts as not reviewed: budget.
 - The parts not reviewed are listed right under the heading of the review, before the summaries of the parts.
 - A part that fails locally (invalid model output, time limit) is listed as not reviewed with its reason, and the
   check fails after the partial review is published. When no part was reviewed, the "review skipped" comment names
-  the reason and the check still fails.
+  the reason, lists every part not reviewed with its directories, file count and reason, and lists the files larger
+  than `max-diff-bytes`. The check then fails when a part failed, and stays green when only the budget stopped the
+  parts.
 - Everything the review publishes goes through one sanitizer, in `single` mode too. It guarantees three things
   everywhere, code spans and code blocks included: inline images are replaced by a placeholder, `<` is escaped and
   plain `@user` mentions are neutralized. Other Markdown, such as links, is not guaranteed to be neutralized.

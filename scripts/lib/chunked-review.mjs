@@ -173,7 +173,9 @@ const sumUsage = (results) =>
     );
 
 const nothingReviewed = ({ parts, run, note }) => {
-  if (parts.length === 0) return skipError('every file is larger than max-diff-bytes');
+  if (parts.length === 0) {
+    return Object.assign(skipError('every file is larger than max-diff-bytes'), { skipNote: note });
+  }
   const first = (run.firstError && run.results.find(({ error }) => error === run.firstError)) ?? run.results[0];
   return Object.assign(skipError(`${first.reason.text}; parts reviewed: 0 of ${parts.length}`), {
     skipDetail: run.firstError?.skipDetail,
