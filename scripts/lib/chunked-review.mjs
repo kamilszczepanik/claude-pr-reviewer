@@ -29,6 +29,8 @@ export const runParts = async ({
   parts,
   startRoute,
   maxBudgetUsd,
+  maxParts = Infinity,
+  maxPartBudgetUsd = Infinity,
   deadlineAt,
   now = Date.now,
   reviewPart,
@@ -62,6 +64,10 @@ export const runParts = async ({
     return cost;
   };
   for (const [position, part] of parts.entries()) {
+    if (position >= maxParts) {
+      record({ part, reason: { kind: 'parts', text: MESSAGES.en.partsReason(maxParts) } });
+      continue;
+    }
     const remaining = maxBudgetUsd - charged;
     stop ??= gateBefore({
       isFirst: position === 0,
@@ -77,7 +83,7 @@ export const runParts = async ({
       continue;
     }
     try {
-      const outcome = await reviewPart({ part, route, maxBudgetUsd: remaining });
+      const outcome = await reviewPart({ part, route, maxBudgetUsd: Math.min(remaining, maxPartBudgetUsd) });
       route = outcome.route;
       record({ part, outcome, costUsd: charge({ value: outcome.costUsd, allowance: remaining }) });
     } catch (error) {
@@ -125,8 +131,9 @@ const partLogLine = ({ result: { part, outcome, reason, costUsd, error }, count,
   return `${label}: ${part.bytes} B, ${part.files.length} files, route ${MESSAGES.en.routes[route]}, model ${model}, ${usageText(outcome)}, ${costText(costUsd)}`;
 };
 
-const reasonText = ({ reason, maxBudgetUsd, language }) => {
+const reasonText = ({ reason, maxBudgetUsd, maxParts, language }) => {
   if (reason.kind === 'budget') return MESSAGES[language].budgetReason(usd(maxBudgetUsd));
+  if (reason.kind === 'parts') return MESSAGES[language].partsReason(maxParts);
   if (reason.kind === 'deadline') return MESSAGES[language].deadlineReason;
   return reason.text;
 };
@@ -134,7 +141,7 @@ const reasonText = ({ reason, maxBudgetUsd, language }) => {
 const cleanSummary = ({ summary, secrets, language }) =>
   cleanModelText({ text: summary, secrets, maxChars: MAX_SUMMARY_CHARS, language });
 
-const bodyParts = ({ results, maxBudgetUsd, secrets, language }) =>
+const bodyParts = ({ results, maxBudgetUsd, maxParts, secrets, language }) =>
   results.map(({ part, outcome, reason, costUsd }) => ({
     index: part.index,
     directories: part.directories,
@@ -142,7 +149,7 @@ const bodyParts = ({ results, maxBudgetUsd, secrets, language }) =>
     costUsd,
     ...(outcome
       ? { summary: cleanSummary({ summary: outcome.review.summary, secrets, language }) }
-      : { reason: reasonText({ reason, maxBudgetUsd, language }) }),
+      : { reason: reasonText({ reason, maxBudgetUsd, maxParts, language }) }),
   }));
 
 const TOKEN_FIELDS = ['input', 'output', 'cacheRead', 'cacheWrite'];
@@ -187,7 +194,7 @@ export const reviewInParts = async ({
   const { parts, tooLarge } = split ?? splitDiffIntoParts({ diff: fullDiff, maxBytes: config.maxDiffBytes });
   const deadlineAt = now() + CHUNKED_DEADLINE_MS;
   log(
-    `Review of PR #${config.prNumber}: chunked, parts ${parts.length}, diff ${Buffer.byteLength(fullDiff)} B, too large files ${tooLarge.length}, rubric from ${rubric.source}, language ${language}`,
+    `Review of PR #${config.prNumber}: chunked, parts ${parts.length}, diff ${Buffer.byteLength(fullDiff)} B, too large files ${tooLarge.length}, rubric from ${rubric.source}, language ${language}, max parts ${config.maxParts}, part budget ${usd(config.maxPartBudgetUsd)}`,
   );
   const reviewPart = ({ part, route: partRoute, maxBudgetUsd }) => {
     const prompt = buildPrompt({
@@ -223,6 +230,8 @@ export const reviewInParts = async ({
     parts,
     startRoute: route,
     maxBudgetUsd: config.maxBudgetUsd,
+    maxParts: config.maxParts,
+    maxPartBudgetUsd: config.maxPartBudgetUsd,
     deadlineAt,
     now,
     reviewPart,
@@ -239,7 +248,13 @@ export const reviewInParts = async ({
   const outcomes = reviewed.map(({ outcome }) => outcome);
   const usage = sumUsage(run.results);
   const bodyInput = {
-    parts: bodyParts({ results: run.results, maxBudgetUsd: config.maxBudgetUsd, secrets, language }),
+    parts: bodyParts({
+      results: run.results,
+      maxBudgetUsd: config.maxBudgetUsd,
+      maxParts: config.maxParts,
+      secrets,
+      language,
+    }),
     tooLarge,
     droppedOverCap: merged.droppedOverCap,
     routes: outcomes.map((outcome) => outcome.route),

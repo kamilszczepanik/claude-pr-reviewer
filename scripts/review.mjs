@@ -62,7 +62,7 @@ const reviewWithRubric = async ({
         route: used,
         timeoutMs,
         gatewayKey: config.gatewayKey,
-        maxBudgetUsd: config.maxBudgetUsd,
+        maxBudgetUsd: config.maxPartBudgetUsd,
         secrets,
         cwd: config.repoDir,
         systemPrompt: systemPromptFor(language),

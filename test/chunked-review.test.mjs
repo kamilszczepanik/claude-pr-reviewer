@@ -42,7 +42,9 @@ const exhausted = Object.assign(skipError('Anthropic API credit exhausted; AI ga
 
 const budget = { kind: 'budget', text: 'budget of 1.75 USD reached' };
 const budgetOf4 = { kind: 'budget', text: 'budget of 4.00 USD reached' };
+const budgetOf3 = { kind: 'budget', text: 'budget of 3.00 USD reached' };
 const deadline = { kind: 'deadline', text: 'time limit of the review reached' };
+const partLimit = { kind: 'parts', text: 'part limit of 2 reached' };
 
 describe('runParts', () => {
   const cases = [
@@ -231,9 +233,70 @@ describe('runParts', () => {
       costComplete: true,
       failsCheck: false,
     },
+    {
+      label: 'marks the parts over the part limit as not reviewed',
+      count: 4,
+      maxBudgetUsd: 8,
+      maxParts: 2,
+      script: [{ outcome: done({ costUsd: 0.5 }) }, { outcome: done({ costUsd: 0.5 }) }],
+      calls: [
+        { index: 1, route: 'api', maxBudgetUsd: 8 },
+        { index: 2, route: 'api', maxBudgetUsd: 7.5 },
+      ],
+      results: [
+        { index: 1, reviewed: true, reason: null, costUsd: 0.5 },
+        { index: 2, reviewed: true, reason: null, costUsd: 0.5 },
+        { index: 3, reviewed: false, reason: partLimit, costUsd: null },
+        { index: 4, reviewed: false, reason: partLimit, costUsd: null },
+      ],
+      spent: 1,
+      costComplete: true,
+      failsCheck: false,
+    },
+    {
+      label: 'gives each part at most the part budget',
+      count: 2,
+      maxBudgetUsd: 8,
+      maxPartBudgetUsd: 2,
+      script: [{ outcome: done({ costUsd: 0.5 }) }, { outcome: done({ costUsd: 0.5 }) }],
+      calls: [
+        { index: 1, route: 'api', maxBudgetUsd: 2 },
+        { index: 2, route: 'api', maxBudgetUsd: 2 },
+      ],
+      results: [
+        { index: 1, reviewed: true, reason: null, costUsd: 0.5 },
+        { index: 2, reviewed: true, reason: null, costUsd: 0.5 },
+      ],
+      spent: 1,
+      costComplete: true,
+      failsCheck: false,
+    },
+    {
+      label: 'gives a part the rest of the total when it is below the part budget',
+      count: 3,
+      maxBudgetUsd: 3,
+      maxPartBudgetUsd: 2,
+      script: [{ outcome: done({ costUsd: 1.5 }) }, { outcome: done({ costUsd: 1.25 }) }],
+      calls: [
+        { index: 1, route: 'api', maxBudgetUsd: 2 },
+        { index: 2, route: 'api', maxBudgetUsd: 1.5 },
+      ],
+      results: [
+        { index: 1, reviewed: true, reason: null, costUsd: 1.5 },
+        { index: 2, reviewed: true, reason: null, costUsd: 1.25 },
+        { index: 3, reviewed: false, reason: budgetOf3, costUsd: null },
+      ],
+      spent: 2.75,
+      costComplete: true,
+      failsCheck: false,
+    },
   ];
   for (const row of cases) {
     const { label, count, maxBudgetUsd, script, calls, results, spent, costComplete, failsCheck, firstError } = row;
+    const caps = {
+      ...(row.maxParts === undefined ? {} : { maxParts: row.maxParts }),
+      ...(row.maxPartBudgetUsd === undefined ? {} : { maxPartBudgetUsd: row.maxPartBudgetUsd }),
+    };
     it(`runs the parts one by one within the budget and the deadline: ${label}`, async () => {
       const seen = [];
       let clock = 0;
@@ -248,6 +311,7 @@ describe('runParts', () => {
         parts: partsOf(count),
         startRoute: 'api',
         maxBudgetUsd,
+        ...caps,
         deadlineAt: 40 * MINUTE,
         now: () => clock,
         reviewPart,
@@ -281,6 +345,8 @@ describe('reviewInParts', () => {
     maxDiffBytes: Buffer.byteLength(fileDiff(PATHS[0])) + 10,
     maxComments: 2,
     maxBudgetUsd: 4,
+    maxPartBudgetUsd: 4,
+    maxParts: 20,
     model: 'claude-sonnet-5-5',
     gatewayModel: 'anthropic/claude-sonnet-5.5',
     gatewayKey: null,
@@ -352,8 +418,21 @@ describe('reviewInParts', () => {
       result: 'Claude review skipped: timed out after 15 min; parts reviewed: 0 of 3',
       exitCode: 1,
     },
+    {
+      label: 'lists the parts over the part limit as not reviewed',
+      caps: { maxParts: 1 },
+      script: [{ outcome: firstPart }],
+      calls: 1,
+      published: ['a/x.ts:1', 'a/x.ts:2'],
+      notReviewed:
+        '- Part 2 ("b", files: 1): part limit of 1 reached\n- Part 3 ("c", files: 1): part limit of 1 reached',
+      partLog: 'Part 2/3: not reviewed: part limit of 1 reached',
+      result:
+        'Result: 2 comments, publish variant 0, outside the diff 0, outside the part 0, parts reviewed 1/3, turns 2, tokens 1/1, cache read 0, cache write 0, cost 0.50 USD, tool denials 0',
+      exitCode: 0,
+    },
   ];
-  for (const { label, script, calls, published, notReviewed, partLog, result, exitCode } of cases) {
+  for (const { label, caps, script, calls, published, notReviewed, partLog, result, exitCode } of cases) {
     it(`reviews the parts in order through the agent: ${label}`, async () => {
       const prompts = [];
       const runAgent = async ({ prompt }) => {
@@ -372,7 +451,7 @@ describe('reviewInParts', () => {
       };
       const run = () =>
         reviewInParts({
-          config,
+          config: { ...config, ...caps },
           github,
           secrets: [],
           route: 'api',
