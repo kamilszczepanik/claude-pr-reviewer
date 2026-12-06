@@ -144,16 +144,17 @@ All inputs of the reusable workflow (`workflow_call`) are optional:
 | `max-comments`        | number | 15                            | maximum inline comments; the rest are counted in the summary                                                                        |
 | `max-diff-bytes`      | number | 150000                        | diff size sent to the model, cut at file boundaries, smallest first                                                                 |
 | `review-mode`         | string | `single`                      | `single` reviews one diff cut at `max-diff-bytes`; `chunked` reviews the whole diff in parts of at most `max-diff-bytes`            |
-| `max-budget-usd`      | number | 2                             | hard cost cap of one review, all parts together in chunked mode; at the cap the run stops                                           |
+| `max-budget-usd`      | number | 2                             | hard cost cap of one review, all parts together; one model run stops earlier at `max-part-budget-usd` when set                      |
 | `max-part-budget-usd` | number | 0                             | cost cap of one model run: one part in chunked mode, or the whole review when the diff fits in one part; `0` means `max-budget-usd` |
 | `max-parts`           | number | 20                            | most parts reviewed in chunked mode; the rest are listed as not reviewed: part limit                                                |
 | `pr-number`           | string | empty                         | pull request number for a manual rerun; digits only                                                                                 |
 | `gateway-model`       | string | `anthropic/claude-sonnet-5.5` | model id on the AI Gateway route                                                                                                    |
 
 Secrets: `ANTHROPIC_API_KEY` and `AI_GATEWAY_API_KEY`, both optional, passed explicitly (not `secrets: inherit`).
-With neither, the review is skipped with a comment and no red check. At the `max-budget-usd` cap the run posts
-"review skipped", and the tokens used so far are still billed. On the API route the job log shows the cost of
-each run.
+With neither, the review is skipped with a comment and no red check. One model run stops at `max-part-budget-usd`
+when it is set, otherwise at `max-budget-usd`, and the tokens used so far are still billed. A review that fits in one
+part then posts "review skipped"; in chunked mode the part is listed as not reviewed and the next parts go on within
+the rest of `max-budget-usd`. On the API route the job log shows the cost of each run.
 
 ## How it works
 
@@ -209,9 +210,11 @@ files it did not cover. With `review-mode: chunked` the whole diff is reviewed i
   one line per part and a total line.
 - `max-budget-usd` covers the whole review. At the cap the review publishes what it reviewed and lists the rest as
   not reviewed: budget. A part whose cost is unknown uses up the remaining budget and stops the run in the same way.
-- `max-part-budget-usd` caps each part, and a diff that fits in one part is reviewed as in `single` mode under the
-  same cap.
+- `max-part-budget-usd` caps each part. A part that reaches it is listed as not reviewed: budget exceeded, and the
+  next parts go on within the rest of `max-budget-usd`. A diff that fits in one part is reviewed as in `single` mode
+  under the same cap.
 - `max-parts` caps the number of parts; parts over it are listed as not reviewed: part limit.
+- The parts not reviewed are listed right under the heading of the review, before the summaries of the parts.
 - A part that fails locally (invalid model output, time limit) is listed as not reviewed with its reason, and the
   check fails after the partial review is published. When no part was reviewed, the "review skipped" comment names
   the reason and the check still fails.
