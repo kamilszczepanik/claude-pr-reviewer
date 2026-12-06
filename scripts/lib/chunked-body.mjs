@@ -66,6 +66,9 @@ const tooLargeNote = ({ tooLarge, language }) =>
       })
     : '';
 
+export const buildNotReviewedNote = ({ parts, tooLarge, language = 'en' }) =>
+  [notReviewedBlock({ parts, language }), tooLargeNote({ tooLarge, language })].filter(Boolean).join('\n\n');
+
 const shortOmissions = ({ parts, tooLarge, language }) => {
   const messages = MESSAGES[language];
   const notReviewed = parts.filter((part) => !isReviewed(part)).length;

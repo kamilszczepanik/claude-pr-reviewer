@@ -94,7 +94,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: write
-    uses: kamilszczepanik/claude-pr-reviewer/.github/workflows/review.yml@1f81107a588e53261bdb21004a4fcbbc971b6aa2 # v1.7.0
+    uses: kamilszczepanik/claude-pr-reviewer/.github/workflows/review.yml@0119071895f57489985b1aafb42534f2eb199ecb # v1.7.1
     with:
       pr-number: ${{ inputs.pr-number }}
       review-mode: chunked
@@ -178,6 +178,7 @@ behind the pin must not change without a visible change in your workflow. Add th
 
 | Version  | SHA                                        |
 | -------- | ------------------------------------------ |
+| `v1.7.1` | `0119071895f57489985b1aafb42534f2eb199ecb` |
 | `v1.7.0` | `1f81107a588e53261bdb21004a4fcbbc971b6aa2` |
 | `v1.6.0` | `39d3feeacbc5522102aad6c0b1554ed4f94a6227` |
 | `v1.5.0` | `9a9f06675ac799e0ddce4d160899d15a51a8f8c0` |
@@ -209,8 +210,9 @@ files it did not cover. With `review-mode: chunked` the whole diff is reviewed i
   reason, and the files larger than `max-diff-bytes`.
 - Each part costs about $0.35 for 150 KB. The review shows the cost of each part and the total, and the job log has
   one line per part and a total line.
-- `max-budget-usd` covers the whole review. At the cap the review publishes what it reviewed and lists the rest as
-  not reviewed: budget. A part whose cost is unknown uses up the remaining budget and stops the run in the same way.
+- `max-budget-usd` covers the whole review and wins over `max-parts` × `max-part-budget-usd`: 20 parts at $2 each
+  never mean $40. At the cap the review publishes what it reviewed and lists the rest as not reviewed: budget. A part
+  whose cost is unknown uses up the remaining budget and stops the run in the same way.
 - `max-part-budget-usd` caps each part. A part that reaches it is listed as not reviewed: budget exceeded, and the
   next parts go on within the rest of `max-budget-usd`. A diff that fits in one part is reviewed as in `single` mode
   under the same cap.
@@ -218,7 +220,9 @@ files it did not cover. With `review-mode: chunked` the whole diff is reviewed i
 - The parts not reviewed are listed right under the heading of the review, before the summaries of the parts.
 - A part that fails locally (invalid model output, time limit) is listed as not reviewed with its reason, and the
   check fails after the partial review is published. When no part was reviewed, the "review skipped" comment names
-  the reason and the check still fails.
+  the reason, lists every part not reviewed with its directories, file count and reason, and lists the files larger
+  than `max-diff-bytes`. The check then fails when a part failed, and stays green when only the budget stopped the
+  parts.
 - Everything the review publishes goes through one sanitizer, in `single` mode too. It guarantees three things
   everywhere, code spans and code blocks included: inline images are replaced by a placeholder, `<` is escaped and
   plain `@user` mentions are neutralized. Other Markdown, such as links, is not guaranteed to be neutralized.

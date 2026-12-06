@@ -24,9 +24,9 @@ const isOwnSkipComment = (comment) => comment.user?.type === 'Bot' && comment.bo
 const skipLine = ({ reason, detail }) =>
   `Claude review skipped: ${reason}${detail ? `; API response: ${detail}` : ''}`.slice(0, MAX_LOG_CHARS);
 
-const reportSkip = async ({ github, reason, detail, failsCheck, language, log }) => {
+const reportSkip = async ({ github, reason, detail, note, failsCheck, language, log }) => {
   log(skipLine({ reason, detail }));
-  const body = `${SKIP_MARKER}\n${MESSAGES[language ?? 'en'].skipComment(reason)}`;
+  const body = `${SKIP_MARKER}\n${MESSAGES[language ?? 'en'].skipComment(reason)}${note ? `\n\n${note}` : ''}`;
   try {
     const existing = (await github.listComments()).find(isOwnSkipComment);
     if (existing) await github.updateComment({ id: existing.id, body });
@@ -87,6 +87,7 @@ export const settleReview = async ({ run, github, log, secrets = [] }) => {
       github,
       reason: error.skipReason,
       detail: error.skipDetail,
+      note: error.skipNote,
       failsCheck: error.failsCheck,
       language: error.language,
       log,
