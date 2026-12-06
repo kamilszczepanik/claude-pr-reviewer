@@ -459,6 +459,21 @@ describe('reviewInParts', () => {
       exitCode: 1,
     },
     {
+      label: 'lists every part in the skip comment when each part is over its budget, without a red check',
+      caps: { maxPartBudgetUsd: 1.5 },
+      script: [
+        { error: overBudget({ maxBudgetUsd: 1.5, costUsd: 1.75 }) },
+        { error: overBudget({ maxBudgetUsd: 1.5, costUsd: 1.75 }) },
+      ],
+      calls: 2,
+      published: null,
+      notReviewed:
+        '**Not reviewed:**\n- Part 1 ("a", files: 1): budget of 1.50 USD exceeded\n- Part 2 ("b", files: 1): budget of 1.50 USD exceeded\n- Part 3 ("c", files: 1): budget of 4.00 USD reached',
+      partLog: 'Part 3/3: not reviewed: budget of 4.00 USD reached',
+      result: 'Claude review skipped: budget of 1.50 USD exceeded; parts reviewed: 0 of 3',
+      exitCode: 0,
+    },
+    {
       label: 'lists the parts over the part limit as not reviewed',
       caps: { maxParts: 1 },
       script: [{ outcome: firstPart }],

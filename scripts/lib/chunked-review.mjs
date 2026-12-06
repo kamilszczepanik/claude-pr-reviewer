@@ -1,5 +1,5 @@
 import { runAgentReview } from './agent.mjs';
-import { buildChunkedReviewBody, buildChunkedShortBody } from './chunked-body.mjs';
+import { buildChunkedReviewBody, buildChunkedShortBody, buildNotReviewedNote } from './chunked-body.mjs';
 import { mergePartComments, splitDiffIntoParts } from './chunks.mjs';
 import { MAX_LOG_CHARS } from './config.mjs';
 import { knownCost, usd } from './cost.mjs';
@@ -172,11 +172,12 @@ const sumUsage = (results) =>
       { turns: 0, tokens: Object.fromEntries(TOKEN_FIELDS.map((field) => [field, 0])), denials: 0 },
     );
 
-const nothingReviewed = ({ parts, run }) => {
+const nothingReviewed = ({ parts, run, note }) => {
   if (parts.length === 0) return skipError('every file is larger than max-diff-bytes');
-  const first = run.results.find(({ error }) => error === run.firstError) ?? run.results[0];
+  const first = (run.firstError && run.results.find(({ error }) => error === run.firstError)) ?? run.results[0];
   return Object.assign(skipError(`${first.reason.text}; parts reviewed: 0 of ${parts.length}`), {
     skipDetail: run.firstError?.skipDetail,
+    skipNote: note,
     failsCheck: run.failsCheck,
   });
 };
@@ -243,7 +244,16 @@ export const reviewInParts = async ({
     onResult: (result) => log(partLogLine({ result, count: parts.length, secrets })),
   });
   const reviewed = run.results.filter(({ outcome }) => outcome);
-  if (reviewed.length === 0) throw nothingReviewed({ parts, run });
+  const partsForBody = bodyParts({
+    results: run.results,
+    maxBudgetUsd: config.maxBudgetUsd,
+    maxParts: config.maxParts,
+    secrets,
+    language,
+  });
+  if (reviewed.length === 0) {
+    throw nothingReviewed({ parts, run, note: buildNotReviewedNote({ parts: partsForBody, tooLarge, language }) });
+  }
   const merged = mergePartComments({
     partResults: reviewed.map(({ part, outcome }) => ({ part, comments: outcome.review.comments })),
     fullDiff,
@@ -253,13 +263,7 @@ export const reviewInParts = async ({
   const outcomes = reviewed.map(({ outcome }) => outcome);
   const usage = sumUsage(run.results);
   const bodyInput = {
-    parts: bodyParts({
-      results: run.results,
-      maxBudgetUsd: config.maxBudgetUsd,
-      maxParts: config.maxParts,
-      secrets,
-      language,
-    }),
+    parts: partsForBody,
     tooLarge,
     droppedOverCap: merged.droppedOverCap,
     routes: outcomes.map((outcome) => outcome.route),
