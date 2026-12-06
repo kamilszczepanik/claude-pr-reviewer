@@ -94,7 +94,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: write
-    uses: kamilszczepanik/claude-pr-reviewer/.github/workflows/review.yml@1f81107a588e53261bdb21004a4fcbbc971b6aa2 # v1.7.0
+    uses: kamilszczepanik/claude-pr-reviewer/.github/workflows/review.yml@0119071895f57489985b1aafb42534f2eb199ecb # v1.7.1
     with:
       pr-number: ${{ inputs.pr-number }}
       review-mode: chunked
@@ -178,6 +178,7 @@ behind the pin must not change without a visible change in your workflow. Add th
 
 | Version  | SHA                                        |
 | -------- | ------------------------------------------ |
+| `v1.7.1` | `0119071895f57489985b1aafb42534f2eb199ecb` |
 | `v1.7.0` | `1f81107a588e53261bdb21004a4fcbbc971b6aa2` |
 | `v1.6.0` | `39d3feeacbc5522102aad6c0b1554ed4f94a6227` |
 | `v1.5.0` | `9a9f06675ac799e0ddce4d160899d15a51a8f8c0` |
